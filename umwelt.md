@@ -1658,14 +1658,20 @@ Open/known YOLO26 export issues — check status before any revisit:
 
 ### Physical AI lineage — context, not benchmarks
 
-Cosmos-Reason2-2B and NVIDIA's Alpamayo 1 share the Cosmos-Reason backbone.
-These explain the family; they are **not targets to beat**.
+Cosmos-Reason2-2B and NVIDIA's Alpamayo 1 share the Cosmos-Reason backbone;
+Alpamayo 2 Edge (December 2026) moved to the Cosmos 3 Edge backbone. These
+explain the family; they are **not targets to beat**. Alpamayo's output
+contract (8 waypoints × (x, y, yaw), scored by minADE/minFDE) is the format
+for Umwelt's planned shadow-mode predictions (README, *From Alpamayo to
+Umwelt*); not runnable on this box today — VLM log Addendum 5.
 
 | Source | Use for |
 |---|---|
 | [NVIDIA Alpamayo](https://www.nvidia.com/en-us/solutions/autonomous-vehicles/alpamayo/) | Overview of the AV reasoning stack |
 | [Alpamayo technical writeup](https://huggingface.co/blog/drmapavone/nvidia-alpamayo) | 10B CoT VLA on the Cosmos-Reason backbone; Teacher→Student distillation to 0.5–2B for DRIVE AGX |
 | [NVIDIA newsroom announcement](https://nvidianews.nvidia.com/news/alpamayo-autonomous-vehicle-development) | AlpaSim, Physical AI Open Datasets (1,700+ hours of driving data) |
+| [Alpamayo for robotic navigation](https://developer.nvidia.com/blog/enable-reasoning-based-robotic-navigation-with-nvidia-alpamayo/) (2026-12-03) | Alpamayo 2 Edge for robotics: 2B VLA, cameras + instruction → 8 waypoints; minADE/minFDE; Jetson Thor target |
+| [NVlabs/alpamayo-recipes](https://github.com/NVlabs/alpamayo-recipes) | Post-training (SFT, MoE) and Edge-LLM acceleration recipes; data in LeRobot format |
 
 ### Calibration — reference for what NOT to use
 

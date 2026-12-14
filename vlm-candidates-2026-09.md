@@ -2,7 +2,8 @@
 
 > **Living note.** Written 2026-09-18; watch items rechecked **2026-12-12**
 > (Addendum 4 — official Edge-FP8 shipped, Jetson container wall unchanged,
-> verdicts unchanged). Read the addenda bottom-up for the current state; the
+> verdicts unchanged); Alpamayo 2 Edge for robotics noted **2026-12-14**
+> (Addendum 5 — the small release exists, not runnable here). Read the addenda bottom-up for the current state; the
 > body and the "today" references in it are September's.
 
 Research note, 2026-09-18. Question: are the two new VLMs **better** than the
@@ -413,3 +414,40 @@ Addendum 3.
 Full agent reports with per-claim URLs are in the session that produced this
 note (2026-09-18); this file carries the conclusions and the load-bearing
 numbers only.
+
+## Addendum 5 — Alpamayo 2 Edge for robotics: the small release exists (2026-12-14)
+
+**Resolves Addendum 2's Alpamayo row** ("10B only … watch for a small
+release"). Source: NVIDIA technical blog, *Enable reasoning-based robotic
+navigation with NVIDIA Alpamayo* (2026-12-03,
+<https://developer.nvidia.com/blog/enable-reasoning-based-robotic-navigation-with-nvidia-alpamayo/>).
+**Primary-sourced from the post only**; the model card and repos are not read
+yet, so memory figures and supported runtimes are unknown.
+
+- **`nvidia/Alpamayo2-Edge-Robotics`**: 2B reasoning VLA, **Cosmos 3 Edge
+  backbone + action expert** (flow matching, 10-step Euler sampler, 6
+  trajectory candidates). Driving sibling: `nvidia/Alpamayo2-Edge`.
+- **Contract:** in, up to 4 cameras + frame history + a language instruction;
+  out, **8 waypoints × (x, y, yaw)** in the body frame, executed by an external
+  motion controller. Not a text describer: Chain-of-Causation is a training
+  option, not the robot output.
+- **Code:** `NVlabs/alpamayo2-edge-robotics` (inference, VLN-CE closed-loop
+  eval, sample Unitree G1 data in LeRobot format — poses and waypoints, no
+  images); `NVlabs/alpamayo-recipes` (robotics SFT, driving SFT, MoE,
+  Edge-LLM acceleration).
+- **Metrics:** VLN success rate; minADE@6 / minFDE@6 for trajectories.
+- **Deploy target:** Jetson Thor via the Edge-LLM acceleration recipe. Orin is
+  not mentioned.
+
+**Fit on this box (derived, not measured):** it rides the Cosmos3-Edge
+backbone and deploys through Edge-LLM, so it inherits Addendum 4's wall — no
+tegra vLLM-Omni build, Edge-LLM not on JetPack 6. Not runnable here today.
+It also cannot drop into the Part 6 client: it emits waypoints, not answers.
+
+**Verdict: Reason2-2B stays deployed.** What changes is the project's target:
+Alpamayo's output contract (8 × (x, y, yaw), scored by minADE/minFDE) becomes
+the format for Umwelt's shadow-mode predictions of tracked objects, scored
+against the LiDAR tracks (README, *From Alpamayo to Umwelt*). Watch items:
+(1) the model card's memory and runtime facts; (2) Edge-LLM on JetPack 6, or
+a JetPack 7 bring-up of this box (Addendum 4's gate); (3) a quantized
+checkpoint.

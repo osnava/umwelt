@@ -13,6 +13,12 @@ A road-scene logger that runs **a LiDAR, a camera, an object detector and a
 board**. The LiDAR measures, the detector names, and the language model
 explains what the LiDAR cannot see.
 
+It is a learning project built on the idea behind NVIDIA's
+[Alpamayo](https://www.nvidia.com/en-us/solutions/autonomous-vehicles/alpamayo/):
+machines that **sense, perceive, reason and act**. Here that idea is scaled down
+to an 8 GB board and a $142 LiDAR, with one hard rule: it may plan, but only in
+shadow. [How it maps ↓](#from-alpamayo-to-umwelt)
+
 [![Umwelt live demo: camera with LiDAR-ranged person box, top-down LiDAR map, and VLM answers](results/umwelt-live-demo-preview.webp)](results/umwelt-live-demo.mp4)
 
 ▶ **[Watch the full live demo](results/umwelt-live-demo.mp4)** (2 min 44 s, MP4, 5.5 MB):
@@ -27,6 +33,7 @@ the whole stack running live on the Jetson. [What's on screen ↓](#the-live-dem
 
 - [At a glance](#at-a-glance)
 - [How it works](#how-it-works)
+- [From Alpamayo to Umwelt](#from-alpamayo-to-umwelt)
 - [Engineering highlights](#engineering-highlights)
 - [Status](#status)
 - [Results](#results)
@@ -73,6 +80,46 @@ disagreements that point at glass or mirrors.
 **Failure degrades in one direction.** VLM down → tracks lose their
 descriptions, geometry is unaffected. Detector slow → sweeps drop. LiDAR
 silent → hard stop, and it is the most reliable part of the stack.
+
+## From Alpamayo to Umwelt
+
+[Alpamayo 2 Edge for robotics](https://developer.nvidia.com/blog/enable-reasoning-based-robotic-navigation-with-nvidia-alpamayo/)
+(NVIDIA, December 2026) is a 2B model that takes camera frames and an
+instruction and returns a plan: eight future waypoints (x, y, heading) for a
+motion controller to follow. Umwelt follows the same four stages, with the
+pieces split apart so each one can be measured.
+
+| Stage | Alpamayo | Umwelt today | Next in Umwelt |
+|---|---|---|---|
+| **Sense** | Up to 4 cameras, with a history of frames | LiDAR at 10 Hz plus one camera, read with raw drivers | — |
+| **Perceive** | Inside the model, end to end | YOLO11n + LiDAR fusion + tracker: measured range, range rate, closing time | — |
+| **Reason** | Cosmos backbone reasons about layout and intent | Cosmos-Reason2-2B (same family) describes one frame, asynchronously | Several frames per question; ask what is happening, why, and what comes next |
+| **Act** | 8 waypoints to a motion controller | Nothing, by design | Shadow mode: predict where each tracked object goes next, log it, never act on it |
+| **Evaluate** | Success rate; distance between predicted and real paths (minADE / minFDE) | A verification gate per part; VLM value test pending | Score each prediction against where the LiDAR actually saw the object go |
+
+Where Umwelt differs on purpose:
+
+- **The model is graded, not trusted.** The LiDAR measures, so every
+  prediction the reasoning model makes can be checked against a measured
+  track. That turns a demo into an experiment.
+- **Other objects' paths first, not the rig's own.** Alpamayo plans the robot's
+  own path, which needs the robot's own motion. Umwelt has no odometry, so it
+  starts with the paths of the people and vehicles it tracks.
+- **Orin Nano, not Thor.** Alpamayo 2 Edge targets Jetson Thor. Whether it can
+  run on this board at all is an open question, tracked in the
+  [VLM selection log](vlm-candidates-2026-09.md#addendum-5--alpamayo-2-edge-for-robotics-the-small-release-exists-2026-12-14).
+
+**Roadmap on the Alpamayo track**, in order. None of it is built yet.
+
+1. Multi-frame, cause-and-effect questions to Cosmos-Reason2-2B: what is
+   happening, why it matters, what comes next.
+2. Shadow-mode waypoints for tracked objects, in Alpamayo's 8 × (x, y, heading)
+   format, scored with minADE / minFDE against the LiDAR tracks.
+3. Export recordings to [LeRobot](https://github.com/huggingface/lerobot)
+   format, so drives can feed NVIDIA's
+   [Alpamayo training recipes](https://github.com/NVlabs/alpamayo-recipes).
+4. A memory test of Alpamayo 2 Edge on this board, like the Step 3.5
+   co-residency test, once a JetPack 6 runtime for it exists.
 
 ## Engineering highlights
 
