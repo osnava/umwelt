@@ -111,10 +111,14 @@ Where Umwelt differs on purpose:
 
 **Roadmap on the Alpamayo track**, in order.
 
-1. 🟡 *Built, not yet run on the rig.* Cause-and-effect questions to
-   Cosmos-Reason2-2B: one camera image plus the person's last 4 s of LiDAR
-   track as text, answered as NOW / WHY / NEXT. The deployment allows one
-   image per question, so the measured path stands in for extra frames.
+1. 🟡 *Built and replayed on recorded runs; not yet run live.*
+   Cause-and-effect questions to Cosmos-Reason2-2B: one camera image plus the
+   person's last 4 s of LiDAR track as text, answered as NOW / WHY / NEXT.
+   The deployment allows one image per question, so the measured path stands
+   in for extra frames. On 45 replayed questions every answer came back
+   complete and in format, but NEXT was right only for people standing
+   still (16 of 25) and wrong for all 20 who moved: the model describes
+   well and does not extrapolate. ([details](umwelt.md#agent-completion-report))
 2. ⬜ Shadow-mode waypoints for tracked objects, in Alpamayo's 8 × (x, y, heading)
    format, scored with minADE / minFDE against the LiDAR tracks.
 3. ⬜ Export recordings to [LeRobot](https://github.com/huggingface/lerobot)

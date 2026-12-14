@@ -19,7 +19,7 @@ def test_prompt_rows_nearest_first_capped_and_question_about_the_nearest_person(
     assert len(rows) == live.VLM_ROWS and ' 1.0m' in rows[0] and about == [9, 0]
     assert 'person id9 doing' in text and text.startswith('IMAGE 640x360, HFOV 59°')
     assert ' 1.0m +0° x=1.0m forward y=+0.0m left' in rows[0]              # demo: LiDAR position supplied
-    assert 'NOW:' in text and 'WHY:' in text and text.endswith('or uncertain.')
+    assert '\nNOW: <' in text and '\nWHY: <' in text and text.endswith('staying or uncertain>')
     assert 'TRACK' not in text                                  # no history given: no path block
 
 

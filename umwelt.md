@@ -1582,17 +1582,36 @@ demo; not a Part 6/7/8 result.**
   §6.4's rule demonstrated — geometry comes from the LiDAR and is drawn from
   the LiDAR; the VLM's restatement of it is never a source.
 - Demo question changed after Take 2 (Alpamayo track, step 1; README *From
-  Alpamayo to Umwelt*), **built and unit-tested, not yet run on the rig**:
-  the nearest person's last `HIST_S` = 4 s of LiDAR track goes in as text,
-  one sample per second plus the net motion in words, and the model answers
-  NOW / WHY / NEXT (next = toward / away / left / right / staying in 2 s, or
-  uncertain). It no longer restates distance or x/y. Several *images* per
-  question are out: `--limit-mm-per-prompt '{"image":1}'` is a settled
-  deployment flag, and tiling frames into one 50k-pixel image would leave
-  each ~145×80 px (§6.3) — the measured path is the history instead. Sample
-  prompt ~775 characters, inside §6.2's 874-token cap; verify `prompt_tokens`
-  and the answer format on the first run (§6.5 gate unchanged). Event mode
-  (§6.1/§6.4) is unchanged.
+  Alpamayo to Umwelt*): the nearest person's last `HIST_S` = 4 s of LiDAR
+  track goes in as text, one sample per second plus the net motion in words,
+  and the model answers NOW / WHY / NEXT (next = toward / away / left /
+  right / staying in 2 s, or uncertain). It no longer restates distance or
+  x/y. Several *images* per question are out: `--limit-mm-per-prompt
+  '{"image":1}'` is a settled deployment flag, and tiling frames into one
+  50k-pixel image would leave each ~145×80 px (§6.3) — the measured path is
+  the history instead. Event mode (§6.1/§6.4) is unchanged. Not yet run
+  live on the rig.
+- Replay of that question (2026-12-14, `umwelt/replay_vlm.py` over Takes 1
+  and 2, vLLM alone — launcher gate lowered to 6400 MB as a logged
+  DEVIATION, 6650 MB were available at launch; out under
+  `/ssd/umwelt/replay/`): 45 questions every 6 s, NEXT scored against the
+  same track's LiDAR position 2 s later (< 0.3 m of motion = staying, else
+  the larger of radial and lateral change).
+  - **v1 prompt** ("answer in three short lines", the labels inline):
+    **fails the §6.5 gate** — 18/45 `finish=length` at 150 tokens, 6/45 in
+    format; the model opens with "Based on the provided data…" preambles.
+  - **v2 prompt** (a literal three-line template, ≤ 10 words per line, NEXT
+    one word): **passes** — 45/45 `finish=stop`, 45/45 in format,
+    `prompt_tokens` ≤ 500 (cap 874), ≤ 74 completion tokens, ≤ 4.4 s.
+  - **NEXT has no skill yet.** Right 16/45, all of them "staying" (16/25 of
+    the still cases); **0/20 on the moving cases**, with history (0/12) or
+    without (0/8). It says "toward" for people who go left or away, and 8
+    answers used words the scorer does not read ("remain", "continue" — 6
+    of them still-like). Ground truth here is 25/45 staying, so "always
+    staying" would score 25/45. The activity lines (NOW) stay specific, as
+    in Take 2. Reading: a 2B model given a 4-second path does not
+    extrapolate it; the path is better used by code, which is step 2's
+    shape (the model explains, the LiDAR predicts).
 - Fixed on the way: the §2.3 tick strip called `applyColorMap` per beam
   (110 ms per frame → pixel writes from a LUT); the loop now waits out the
   camera's ~1-in-3 failed stream start before pairing.

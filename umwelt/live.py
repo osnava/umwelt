@@ -225,8 +225,10 @@ def build_prompt(rec, persistent, reason, hfov_deg, w=640, h=360, history=None):
         if hist:
             L += ['', f'TRACK {tid(d)} (measured):'] + hist
         q = f'what is person {tid(d)} doing, why, and what will they do next?'
-        tail = ('Answer in three short lines. NOW: what they are doing. WHY: what in the scene explains it. '
-                'NEXT: where they will be in 2 s (toward the rig, away, left, right or staying), or uncertain.')
+        tail = ('Reply with exactly these three lines and nothing else:\n'   # free form ran past 150 tokens
+                'NOW: <what they are doing, at most 10 words>\n'
+                'WHY: <what in the scene explains it, at most 10 words>\n'
+                'NEXT: <one word for where they will be in 2 s: toward, away, left, right, staying or uncertain>')
     elif people:                                            # reinit: the person in view
         about = people[0]['track']
         q = f'what is person {tid(people[0])} doing, and what object is closest to them?'
