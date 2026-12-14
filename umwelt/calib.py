@@ -3,6 +3,7 @@ thin vertical object placed at several spots across the FOV. Inputs are
 camera.py recordings.
 
     python3 calib.py intrinsics <run> [<run> ...] --square-mm 19.33 --out /ssd/umwelt/rig/intrinsics.json
+    python3 calib.py verify --intrinsics ... --extrinsic /ssd/umwelt/rig/extrinsic.json --out <dir> <run> ...
     python3 calib.py yaw --intrinsics /ssd/umwelt/rig/intrinsics.json <run> [<run> ...] [--background <empty-scene-run>]
 """
 import argparse
@@ -256,6 +257,70 @@ def yaw(intr_path, bg_run, runs, out=None):
             json.dump(res, f, indent=1)
 
 
+def verify(intr_path, ext_path, runs, out_dir, tol_deg=1.0, jump_m=0.5, win_px=30, band=(60, 300)):
+    """§2.3: LiDAR depth edges (adjacent returns whose range jumps > jump_m)
+    projected into the paired, undistorted frame must land on an image edge.
+    Residual = strongest vertical image edge within +-win_px minus the projection.
+    Also writes tick-strip overlays."""
+    import camera
+    intr, ext = json.load(open(intr_path)), json.load(open(ext_path))
+    K = np.array([[intr['fx'], 0, intr['cx']], [0, intr['fy'], intr['cy']], [0, 0, 1]])
+    dist = np.array(intr['dist_k1_k2_p1_p2_k3'])
+    fx, cx, yaw_rad = intr['fx'], intr['cx'], math.radians(ext['yaw_offset_deg'])
+    os.makedirs(out_dir, exist_ok=True)
+    res, missed, sweeps = [], 0, 0
+
+    def col(bearing):             # inverse of bearing_ccw = -atan((u - cx) / fx) + yaw, undistorted
+        return cx - fx * math.tan(bearing - yaw_rad)
+
+    for run in runs:
+        frames = _frames(run)
+        sectors = list(lidar.replay_sectors(run, CAL_HALF_FOV_DEG))
+        pairs = camera.pair([(s.t_start_ns + s.t_end_ns) // 2 for s in sectors], [t for t, _ in frames])
+        for n, (s, (j, _)) in enumerate(zip(sectors, pairs)):
+            if j is None:
+                continue
+            sweeps += 1
+            img = cv2.undistort(cv2.imread(frames[j][1]), K, dist)
+            g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
+            prof = np.abs(cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3))[band[0]:band[1]].mean(0)
+            pts = sorted((b, r) for b, r, _ in s.points)
+            edges = [(a[0] + b[0]) / 2 for a, b in zip(pts, pts[1:])
+                     if b[0] - a[0] < math.radians(0.5) and abs(b[1] - a[1]) > jump_m]
+            for e in edges:
+                u = col(e)
+                if not win_px <= u < img.shape[1] - win_px:
+                    continue
+                lo = int(round(u)) - win_px
+                w = prof[lo:lo + 2 * win_px + 1]
+                if w.max() < 2 * np.median(prof):
+                    missed += 1
+                    continue
+                d = lo + int(np.argmax(w)) - u
+                res.append((d, math.degrees(math.atan2(d, fx))))
+            if n % 50 == 0:          # tick strip: every return at its projected column, colour = range
+                for b, r in pts:
+                    u = int(round(col(b)))
+                    if 0 <= u < img.shape[1]:
+                        c = cv2.applyColorMap(np.uint8([[min(255, int(r / 4 * 255))]]), cv2.COLORMAP_JET)[0, 0]
+                        cv2.line(img, (u, 330), (u, 350), tuple(int(x) for x in c), 1)
+                for e in edges:
+                    u = int(round(col(e)))
+                    cv2.line(img, (u, band[0]), (u, band[1]), (0, 0, 255), 1)
+                cv2.imwrite(os.path.join(out_dir, f'{os.path.basename(run)}_{n:04d}.jpg'), img)
+    px = np.abs([d for d, _ in res])
+    deg = np.abs([a for _, a in res])
+    out = {'tolerance_p95_deg': tol_deg, 'runs': len(runs), 'sweeps': sweeps, 'edges': len(res), 'edges_without_image_edge': missed,
+           'residual_px_median_p95_max': [float(np.median(px)), float(np.percentile(px, 95)), float(px.max())],
+           'residual_rad_median_p95_max': [float(np.radians(np.median(deg))), float(np.radians(np.percentile(deg, 95))), float(np.radians(deg.max()))],
+           'residual_deg_median_p95_max': [float(np.median(deg)), float(np.percentile(deg, 95)), float(deg.max())],
+           'signed_px_median': float(np.median([d for d, _ in res]))}
+    out['gate'] = 'pass' if out['residual_deg_median_p95_max'][1] <= tol_deg else 'FAIL'
+    with open(os.path.join(out_dir, 'verify.json'), 'w') as f:
+        json.dump(out, f, indent=1)
+    print(json.dumps(out, indent=1))
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -268,11 +333,18 @@ def main():
     p.add_argument('--background', help='empty-scene run; default: the placements run itself')
     p.add_argument('runs', nargs='+')
     p.add_argument('--out')
+    p = sub.add_parser('verify')
+    p.add_argument('--intrinsics', required=True)
+    p.add_argument('--extrinsic', required=True)
+    p.add_argument('--out', required=True)
+    p.add_argument('runs', nargs='+')
     a = ap.parse_args()
     if a.cmd == 'intrinsics':
         intrinsics(a.log_dirs, a.out, a.square_mm)
-    else:
+    elif a.cmd == 'yaw':
         yaw(a.intrinsics, a.background, a.runs, a.out)
+    else:
+        verify(a.intrinsics, a.extrinsic, a.runs, a.out)
 
 
 if __name__ == '__main__':
