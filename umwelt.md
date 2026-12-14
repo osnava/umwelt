@@ -1312,9 +1312,9 @@ and still passes.
 [x] 3.5 Co-residency screen (vLLM@0.58 + bare-TRT, 10 min) ← 2026-12-14: co-resident, min 198 MB available (umwelt/coresidency.sh)
 [~] 4. cluster → associate → range → track → closing time ← built + indoor-tested 2026-12-14; road gates PENDING (owner)
 [ ] 5. (future work — Part 5 note)
-[ ] 6. VLM client, async, unresolved events only + value test
+[~] 6. VLM client, async, unresolved events only + value test ← client built + run live 2026-12-14 (umwelt/live.py); value test PENDING
 [ ] 7. Co-residency: 30-min screen + ≥2 h soak       ← the measurement
-[ ] 8. Passenger view tap (VIEWER=1, MJPEG :5000)    ← rides on 4's loop
+[~] 8. Passenger view tap (VIEWER=1, MJPEG :5000)    ← built, LAN demo 2026-12-14; car link + overhead PENDING
 ```
 
 The 3.5 screen is nearly free — Part 3's RSS measurement plus one launch — and
@@ -1355,7 +1355,7 @@ lands.
 [ ] Part 4: track switches / generation    PENDING road session; walk test 4 tracks, 7 reinits / 100 s
 [ ] Part 4: closing-time false triggers    walk test 0 standing; delay ~1.9 s at 0.6 m/s — road PENDING
 [x] Part 4: full pipeline latency          8.2 / 8.5 ms p50/p95 (detect 7.05 + fuse 1.14; JPEG decode 1.7 extra) (2026-12-14)
-[ ] Part 6: answers valid/abstained/trunc  ___% / ___% / ___%
+[~] Part 6: answers valid/abstained/trunc  room demos only: 42/42 finish=stop, 0 empty, 0 errors (2026-12-14); road PENDING
 [ ] Part 6: value test (img-only vs +geom) Δ___
 [ ] Part 6: CoT direct-answer mode         latency ___ / accuracy ___
 [ ] Part 7: perception system cost         ___ MB (209 FP16 / 263 INT8 measured 2026-09-10)
@@ -1549,6 +1549,41 @@ first.**
   check (cars at 5–20 m: box ≈ object width) is still owed.
 - **Next, `[HUMAN]`**: `selfcal.sh` at the start of each session, then a road
   session (vehicles at 5–20 m) for the §4.6 gates.
+
+Live stack, room demos (2026-12-14; `umwelt/live.py` + `live.sh`, out under
+`/ssd/umwelt/live/`). **Built ahead of the order at the owner's request, for a
+demo; not a Part 6/7/8 result.**
+
+- One process at the sector cadence: LiDAR reader → §1.5 trigger → frame
+  nearest the sweep's mid-time (≤ 50 ms) → detector → §4 fusion/tracks →
+  `fusion.jsonl`; the raw recording is logged alongside, so every live run
+  replays. VLM client per §6.1 (one worker, cooldown from dispatch, snapshot,
+  40 s timeout, drain `/metrics` after a timeout), §6.4 prompt, 50k-pixel
+  image. View per §8.1: camera + boxes/ranges/tracks, CLOSING banner,
+  top-down LiDAR map, VLM answer + age, telemetry; `--video` → `view.mp4`,
+  `VIEWER=1` → MJPEG :5000 (owner approved the port for the demo).
+- Memory: after a reboot with fwupd, snapd, packagekit and **jtop** stopped,
+  6534 MB available before vLLM (the 6500 gate passed unmodified); before the
+  reboot it had drifted to 6355 with nothing visible holding the difference.
+  Live + vLLM: min 277 / 270 MB available over two 3-min runs, 0 aborts.
+- Take 1 (§6.1 events + demo periodic, 15 s): 1791 sweeps, 0 replaced,
+  0 unsynchronized, detect+fuse 8.6 / 10.7 ms p50/p95; 12 VLM requests,
+  0 failures, 1.8 s p50. The §6.1 events dominated — new unmatched clusters
+  appear constantly indoors (furniture, the moving person) — and the bounded
+  answer format gave "Uncertain" on 11/12.
+- Take 2 (demo mode `--vlm-periodic --vlm-cooldown 6`: always the nearest
+  person; supplied x/y from the LiDAR row; free two-sentence answer):
+  1790 sweeps, 0 replaced/unsynchronized, detect+fuse 10.4 / 12.9 ms; 30
+  requests, 0 failures, 4.0 / 5.7 / 9.7 s p50/p95/max. Activity descriptions
+  were specific and mostly right (drinking from a bottle, holding a phone or a
+  book, sitting vs standing). **The numbers were not**: the model restated
+  the supplied distance correctly in roughly a third of answers and often
+  substituted ~1.4 m; it copied x/y better but flipped a sign once. That is
+  §6.4's rule demonstrated — geometry comes from the LiDAR and is drawn from
+  the LiDAR; the VLM's restatement of it is never a source.
+- Fixed on the way: the §2.3 tick strip called `applyColorMap` per beam
+  (110 ms per frame → pixel writes from a LUT); the loop now waits out the
+  camera's ~1-in-3 failed stream start before pairing.
 
 State plainly which `[HUMAN]` steps remain outstanding. Do not report the build
 complete while Part 2 calibration is unverified — every downstream number
