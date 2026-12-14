@@ -3,7 +3,7 @@ thin vertical object placed at several spots across the FOV. Inputs are
 camera.py recordings.
 
     python3 calib.py intrinsics <run> [<run> ...] --square-mm 19.33 --out /ssd/umwelt/rig/intrinsics.json
-    python3 calib.py yaw --intrinsics /ssd/umwelt/rig/intrinsics.json --background <run> <placement-run> ...
+    python3 calib.py yaw --intrinsics /ssd/umwelt/rig/intrinsics.json --background <empty-scene-run> <placements-run>
 """
 import argparse
 import glob
@@ -90,52 +90,84 @@ def intrinsics(log_dirs, out, square_mm, cols=9, rows=6, step=2, max_views=60):
     print(json.dumps({k: v for k, v in res.items() if k != 'views'}, indent=1))
 
 
-def _median_frame(log_dir, n=15):
-    files = sorted(glob.glob(os.path.join(log_dir, 'frames', '*.jpg')))
-    files = files[len(files) // 4:][:n]      # skip the first quarter (settling, hands leaving)
-    return np.median([cv2.imread(f, cv2.IMREAD_GRAYSCALE) for f in files], axis=0).astype(np.uint8)
+def _frames(log_dir):
+    """[(host_monotonic_ns, path)] from frames.csv."""
+    with open(os.path.join(log_dir, 'frames.csv')) as f:
+        next(f)
+        return [(int(r.split(',')[1]), os.path.join(log_dir, 'frames', f'{int(r.split(",")[0]):06d}.jpg')) for r in f]
 
 
-def _lidar_bins(log_dir, bin_deg=0.5):
-    """bearing bin -> list of ranges (m), over every sector in the recording."""
+def _median_image(paths, n=15):
+    step = max(1, len(paths) // n)
+    return np.median([cv2.imread(p, cv2.IMREAD_GRAYSCALE) for p in paths[::step][:n]], axis=0).astype(np.uint8)
+
+
+BIN_DEG = 0.5
+
+
+def _bin(bearing_rad):
+    return round(math.degrees(bearing_rad) / BIN_DEG)
+
+
+def _background(log_dir):
+    """bearing bin -> median range (m) of the empty scene."""
     bins = {}
     for s in lidar.replay_sectors(log_dir):
         for b, r, _ in s.points:
-            bins.setdefault(round(math.degrees(b) / bin_deg), []).append(r)
-    return bins
+            bins.setdefault(_bin(b), []).append(r)
+    return {k: float(np.median(v)) for k, v in bins.items()}
 
 
-def _object_lidar(bg, run, bin_deg=0.5, margin_m=0.15):
-    """Median bearing/range of returns nearer than the background, largest contiguous cluster."""
-    near = {}
-    for k, rs in _lidar_bins(run, bin_deg).items():
-        r = float(np.median(rs))
-        if k not in bg or r < np.median(bg[k]) - margin_m:
-            near[k] = r
-    runs, cur = [], []
-    for k in sorted(near):
-        if cur and k != cur[-1] + 1:
-            runs.append(cur)
+def _clusters(points, bg, margin_m=0.15):
+    """Returns nearer than the background, grouped by contiguous bins (1-bin gaps allowed)."""
+    near = sorted((_bin(b), b, r) for b, r, _ in points if r < bg.get(_bin(b), 99.0) - margin_m)
+    out, cur = [], []
+    for k, b, r in near:
+        if cur and k > cur[-1][0] + 2:
+            out.append(cur)
             cur = []
-        cur.append(k)
-    if cur:
-        runs.append(cur)
-    if not runs:
-        return None
-    best = max(runs, key=len)
-    return (math.radians(float(np.median(best)) * bin_deg), float(np.median([near[k] for k in best])), len(best))
+        cur.append((k, b, r))
+    return out + ([cur] if cur else [])
+
+
+def placements(bg, log_dir, max_width_deg=6.0, min_sectors=30, still_deg=0.5):
+    """Stretches of >= min_sectors where the LiDAR sees exactly one small new object,
+    holding still: [(t0_ns, t1_ns, bearing_rad, range_m)]."""
+    clean = []
+    for s in lidar.replay_sectors(log_dir):
+        cl = _clusters(s.points, bg)
+        ok = len(cl) == 1 and len(cl[0]) >= 3 and \
+            math.degrees(cl[0][-1][1] - cl[0][0][1]) <= max_width_deg
+        clean.append((s.t_start_ns, s.t_end_ns,
+                      float(np.median([b for _, b, _ in cl[0]])) if ok else None,
+                      float(np.median([r for _, _, r in cl[0]])) if ok else None))
+    out, seg = [], []
+
+    def close():
+        if len(seg) >= min_sectors:
+            out.append((seg[0][0], seg[-1][1], float(np.median([x[2] for x in seg])),
+                        float(np.median([x[3] for x in seg]))))
+
+    for c in clean:
+        if c[2] is not None and (not seg or abs(math.degrees(c[2] - seg[0][2])) <= still_deg):
+            seg.append(c)
+        else:
+            close()
+            seg = [c] if c[2] is not None else []
+    close()
+    return out
 
 
 def _object_column(bg_img, img, thresh=30):
-    """Centroid (u, v) of the changed pixels in the widest-mass column band."""
+    """(u, v, width) centroid of the changed pixels in the strongest column band."""
     mask = cv2.absdiff(img, bg_img) > thresh
     mask = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)
     col = mask.sum(0)
     if col.max() == 0:
         return None
-    on = col > 0.3 * col.max()
+    on = np.append(col > 0.3 * col.max(), False)
     runs, start = [], None
-    for u, v in enumerate(np.append(on, False)):
+    for u, v in enumerate(on):
         if v and start is None:
             start = u
         elif not v and start is not None:
@@ -146,38 +178,42 @@ def _object_column(bg_img, img, thresh=30):
     return float(xs.mean() + a), float(ys.mean()), b - a
 
 
-def yaw(intr_path, bg_run, runs):
-    """Fit bearing_ccw = -atan(x_undistorted) + YAW_OFFSET; sign gate = slope ~ +1."""
+def yaw(intr_path, bg_run, run):
+    """Fit bearing_ccw = -atan(x_undistorted) + YAW_OFFSET on alternate placements,
+    validate on the rest. Sign gate: LiDAR-vs-camera slope ~ +1 (mirrored = -1)."""
     intr = json.load(open(intr_path))
     K = np.array([[intr['fx'], 0, intr['cx']], [0, intr['fy'], intr['cy']], [0, 0, 1]])
     dist = np.array(intr['dist_k1_k2_p1_p2_k3'])
-    bg_l, bg_i = _lidar_bins(bg_run), _median_frame(bg_run)
+    bg = _background(bg_run)
+    bg_img = _median_image([p for _, p in _frames(bg_run)])
+    frames = _frames(run)
     rows = []
-    for run in runs:
-        lo, im = _object_lidar(bg_l, run), _object_column(bg_i, _median_frame(run))
-        if lo is None or im is None:
-            print(f'{run}: object not found (lidar={lo}, image={im})')
+    for t0, t1, b, r in placements(bg, run):
+        paths = [p for t, p in frames if t0 <= t <= t1]
+        im = _object_column(bg_img, _median_image(paths)) if paths else None
+        if im is None:
+            print(f'placement at {math.degrees(b):.1f} deg: not found in the image')
             continue
         x = cv2.undistortPoints(np.array([[[im[0], im[1]]]], np.float32), K, dist).ravel()[0]
-        rows.append({'run': os.path.basename(run), 'lidar_deg': math.degrees(lo[0]), 'range_m': lo[1],
-                     'lidar_bins': lo[2], 'u': im[0], 'v': im[1], 'u_width': im[2],
-                     'cam_deg': math.degrees(-math.atan(x))})
+        rows.append({'t_s': (t0 - frames[0][0]) / 1e9, 'hold_s': (t1 - t0) / 1e9, 'lidar_deg': math.degrees(b),
+                     'range_m': r, 'u': im[0], 'v': im[1], 'u_width': im[2], 'cam_deg': math.degrees(-math.atan(x)),
+                     'frame': os.path.basename(paths[len(paths) // 2])})
+    if len(rows) < 3:
+        raise SystemExit(f'only {len(rows)} placements found')
     cam = np.array([r['cam_deg'] for r in rows])
     lid = np.array([r['lidar_deg'] for r in rows])
-    slope = float(np.polyfit(cam, lid, 1)[0]) if len(rows) > 1 else float('nan')
-    fit, val = rows[0::2], rows[1::2]                 # alternate placements: fit / withheld
+    slope = float(np.polyfit(cam, lid, 1)[0])
+    fit, val = rows[0::2], rows[1::2]
     off = float(np.mean([r['lidar_deg'] - r['cam_deg'] for r in fit]))
     for r in rows:
+        r['set'] = 'fit' if any(r is f for f in fit) else 'validate'
         r['residual_deg'] = r['lidar_deg'] - (r['cam_deg'] + off)
-        r['residual_px'] = r['residual_deg'] * math.pi / 180 * intr['fx']
-        r['set'] = 'fit' if r in fit else 'validate'
-    for r in rows:
+        r['residual_px'] = math.radians(r['residual_deg']) * intr['fx']
         print(json.dumps({k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()}))
-    vres = [abs(r['residual_deg']) for r in val]
-    print(json.dumps({'placements': len(rows), 'sign_gate_slope': slope, 'sign_gate': 'pass' if 0.8 < slope < 1.2 else 'FAIL',
-                      'yaw_offset_deg': off,
-                      'validate_abs_residual_deg_median_max': [float(np.median(vres)), max(vres)] if vres else None}))
-    return rows, off, slope
+    vres = sorted(abs(r['residual_deg']) for r in val)
+    print(json.dumps({'placements': len(rows), 'sign_gate_slope': slope,
+                      'sign_gate': 'pass' if 0.8 < slope < 1.2 else 'FAIL', 'yaw_offset_deg': off,
+                      'validate_abs_residual_deg_median_max': [float(np.median(vres)), vres[-1]]}))
 
 
 def main():
@@ -190,12 +226,12 @@ def main():
     p = sub.add_parser('yaw')
     p.add_argument('--intrinsics', required=True)
     p.add_argument('--background', required=True)
-    p.add_argument('runs', nargs='+')
+    p.add_argument('run')
     a = ap.parse_args()
     if a.cmd == 'intrinsics':
         intrinsics(a.log_dirs, a.out, a.square_mm)
     else:
-        yaw(a.intrinsics, a.background, a.runs)
+        yaw(a.intrinsics, a.background, a.run)
 
 
 if __name__ == '__main__':
