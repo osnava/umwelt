@@ -34,7 +34,7 @@ cleanup() {
 }
 trap cleanup EXIT
 
-log "screen ${MIN} min, env $COSMOS_ENV, out $OUT"
+log "screen ${MIN} min, env $COSMOS_ENV, launcher gate ${VLLM_MIN_AVAIL_MB:-6500} MB, out $OUT"
 vmstat -t 5 > "$OUT/vmstat.log" & VM=$!
 mem before_launch
 ~/launch_vllm.sh > "$OUT/launch.log" 2>&1

@@ -34,6 +34,9 @@ ENV_FILE="${COSMOS_ENV:-$HOME/.cosmos-env}"
                                        # derived from free memory (kills run-to-run KV
                                        # drift). Profiling + the util admission check
                                        # still run. Unset = vLLM sizes the pool.
+: "${VLLM_MIN_AVAIL_MB:=6500}"         # preflight memory gate. Experiments only may lower
+                                       # it, and log that as a deviation (umwelt.md Part 7);
+                                       # never change this default in place.
 : "${VLLM_CONTAINER:=cosmos-vllm}"
 : "${VLLM_CACHE_DIR:-$HOME/.cache/vllm}"
 : "${READY_TIMEOUT_SECS:=900}"         # first launch compiles kernels; later runs reuse the cache
@@ -65,7 +68,8 @@ preflight() {
   docker run --rm --privileged alpine:latest sh -c 'sync && echo 3 > /proc/sys/vm/drop_caches' >/dev/null
   local avail_mb
   avail_mb="$(free -m | awk 'NR==2{print $7}')"
-  [ "$avail_mb" -ge 6500 ] || fail_gate "only ${avail_mb} MB memory available (want ~7 GB) — stop heavyweight services, then retry"
+  [ "$avail_mb" -ge "$VLLM_MIN_AVAIL_MB" ] || fail_gate "only ${avail_mb} MB memory available (gate ${VLLM_MIN_AVAIL_MB}; want ~7 GB) — stop heavyweight services, then retry"
+  [ "$VLLM_MIN_AVAIL_MB" -eq 6500 ] || echo "DEVIATION: memory gate lowered to ${VLLM_MIN_AVAIL_MB} MB (default 6500), ${avail_mb} MB available"
   [ -d "$MODEL_PATH" ] || fail_gate "MODEL_PATH '$MODEL_PATH' does not exist — run the NGC download first (runbook §2)"
   if ! docker image inspect "$IMAGE" >/dev/null 2>&1; then
     echo "image $IMAGE not local — pulling (~22 GB; runbook §3 has the nohup pattern)..."
