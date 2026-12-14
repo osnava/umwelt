@@ -1,137 +1,261 @@
 # Umwelt
 
-Extending a planar sensor's perceptual world with vision-language reasoning.
+**Extending a planar sensor's perceptual world with vision-language reasoning.**
 
-▶ **[Watch the live demo](results/umwelt-live-demo.mp4)** — the whole stack
-running on the Jetson for 2 min 44 s ([what's on screen](#results)).
+![Jetson Orin Nano 8GB](https://img.shields.io/badge/Jetson-Orin%20Nano%208GB-76B900?logo=nvidia&logoColor=white)
+![TensorRT 10.3](https://img.shields.io/badge/TensorRT-10.3-76B900?logo=nvidia&logoColor=white)
+![Python 3.10](https://img.shields.io/badge/Python-3.10-3776AB?logo=python&logoColor=white)
+![No ROS · No PyTorch at runtime](https://img.shields.io/badge/runtime-no%20ROS%20%C2%B7%20no%20PyTorch-555)
+![License: MIT](https://img.shields.io/badge/license-MIT-blue)
 
-Umwelt is a road-scene understanding **logger** for the Jetson Orin Nano 8GB.
-An LDROBOT STL-27L planar LiDAR supplies metric geometry — a single horizontal
-scan plane at 0.45 m. A USB camera and YOLO11n on bare TensorRT add detection,
-and Cosmos-Reason2-2B annotates asynchronously what the scan plane cannot see.
-Everything is recorded for offline analysis.
+A road-scene logger that runs **a LiDAR, a camera, an object detector and a
+2-billion-parameter vision-language model at the same time on an 8 GB edge
+board**. The LiDAR measures, the detector names, and the language model
+explains what the LiDAR cannot see.
 
-**This is a logger, not a control system.** No output of this stack may be
-wired to actuation on a public road.
+[![Umwelt live demo: camera with LiDAR-ranged person box, top-down LiDAR map, and VLM answers](results/umwelt-live-demo-preview.webp)](results/umwelt-live-demo.mp4)
 
-## Why "Umwelt"
+▶ **[Watch the full live demo](results/umwelt-live-demo.mp4)** (2 min 44 s, MP4, 5.5 MB):
+the whole stack running live on the Jetson. [What's on screen ↓](#the-live-demo)
 
-From von Uexküll (1934): an organism's *Umwelt* is the world as its sensors
-permit it to perceive — not the world as it is. The STL-27L's Umwelt is one
-plane; everything above or below it does not exist, as far as the sensor is
-concerned. This project uses a small language model to extend that Umwelt past
-its physical limit, and that thesis shapes every design decision — the
-`ON_PLANE`/`OFF_PLANE` split, `MIN_BEAMS`, the entire role of the VLM. The
-full story is in the plan, [`umwelt.md`](umwelt.md).
+> **This is a logger, not a control system.** No output of this stack may be
+> wired to actuation on a public road.
 
-## Repository layout
+---
 
-| Path | What it is |
+## Contents
+
+- [At a glance](#at-a-glance)
+- [How it works](#how-it-works)
+- [Engineering highlights](#engineering-highlights)
+- [Status](#status)
+- [Results](#results)
+- [Known limits](#known-limits)
+- [Learn from this repo](#learn-from-this-repo)
+- [Repository layout](#repository-layout)
+- [Why "Umwelt"](#why-umwelt)
+
+## At a glance
+
+| | |
 |---|---|
-| [`umwelt.md`](umwelt.md) | The plan and spec: thesis, settled decisions, build order |
-| [`umwelt/`](umwelt/) | The logger — `lidar.py`, `camera.py`, `detector.py`, `calib.py`, tests |
-| [`agent/`](agent/) | Operating kit for the Jetson: agent rulebook, `jetson.sh`, hardware-doc corpus tooling |
-| [`docs/`](docs/) | Runbooks (boot, storage, vLLM) and reference docs |
-| [`src/`](src/) | Reference code inherited from learnJetson (single-inference-owner conventions) |
-| [`cameras/`](cameras/) | Camera attach notes and capture-format findings |
-| [`vlm-candidates-2026-09.md`](vlm-candidates-2026-09.md) | The VLM selection log that picked Cosmos-Reason2-2B |
+| **Board** | NVIDIA Jetson Orin Nano 8GB Super, JetPack 6.2.2, MAXN_SUPER |
+| **Sensors** | LDROBOT STL-27L planar LiDAR (10 Hz, one plane at 0.45 m) over raw UART, plus a USB camera |
+| **Detector** | YOLO11n, FP16, 384×640, on bare TensorRT: **2.95 ms** GPU, **6.8 ms** end-to-end, **99.9 %** parity with the Ultralytics reference |
+| **VLM** | NVIDIA Cosmos-Reason2-2B (FP8) on vLLM, asynchronous, never in the perception loop |
+| **Live run** | 1,790 LiDAR sweeps, **0 dropped**; detection + fusion **10.4 ms** per sweep; 30 VLM answers, 0 failures, ~4 s each |
+| **Memory** | Everything co-resident in 8 GB; **198 MB** free at the tightest point of a 10-minute stress screen |
+| **Code** | ~3,000 lines of Python, one process, one CUDA context, unit tests beside each module |
+
+## How it works
+
+Three jobs, one process. The language model sits beside the loop, never in it.
+
+```mermaid
+flowchart LR
+    L["STL-27L LiDAR<br/>raw UART, 10 Hz"] --> S["Sector trigger<br/>(camera's field of view)"]
+    C["USB camera"] --> P["Pair the nearest<br/>buffered frame"]
+    S --> P
+    P --> D["YOLO11n<br/>bare TensorRT"]
+    D --> F["Fusion<br/>image column → bearing → LiDAR range"]
+    F --> T["Tracker<br/>range rate, closing time"]
+    T --> R[("Recording<br/>replayable logs")]
+    T --> V["Live viewer<br/>MJPEG"]
+    T -. "async, fire-and-forget" .-> Q["Cosmos-Reason2-2B<br/>on vLLM"]
+    Q -. "descriptions" .-> R
+```
+
+**Division of labour.** The LiDAR measures distance. The detector names what
+it knows (cars, people, bikes). The VLM explains the rest: things above or
+below the scan plane, LiDAR returns with no matching detection, and sensor
+disagreements that point at glass or mirrors.
+
+**Failure degrades in one direction.** VLM down → tracks lose their
+descriptions, geometry is unaffected. Detector slow → sweeps drop. LiDAR
+silent → hard stop, and it is the most reliable part of the stack.
+
+## Engineering highlights
+
+Each of these is a decision taken against a specific alternative, with the
+reasoning in [the spec](umwelt.md#settled-decisions).
+
+- **A VLM and a detector sharing 8 GB.** vLLM alone wants most of the board.
+  Fitting both meant measuring memory rather than estimating it, controlling
+  launch order, and keeping everything else lean. A 10-minute co-residency
+  screen proved the fit before the fusion code was written, so the project
+  could fail cheaply if it was going to.
+- **No PyTorch at runtime.** A PyTorch CUDA context costs 0.6–1.0 GB before any
+  weights load. The detector is exported to ONNX, built into an engine with
+  `trtexec` on the target, and driven by the bare TensorRT runtime through
+  `ctypes` bindings to CUDA, then checked box-for-box against the reference.
+- **No ROS 2.** The LiDAR protocol is parsed straight off the serial port (CRC8
+  framing, per-packet timestamps). That saves 300–600 MB, keeps one CUDA
+  context, and gives true per-point timing that `LaserScan` would discard.
+- **1-D late fusion.** Image column → bearing → LiDAR range. Calibration is a
+  handful of numbers, not a full 3-D extrinsic. The camera's yaw against the
+  LiDAR (7.86°) was measured and checked on held-out edges, and is re-fitted
+  each session from a person walking through view.
+- **Robust where it matters.** The sweep trigger is driven by angle, never by
+  return validity, so a glass wall cannot stall the 10 Hz cadence. Range is the
+  20th percentile inside a box, so one background point through a gap cannot
+  wreck it.
+- **Honest about what language models are good at.** In the demo, Cosmos
+  describes activities well (drinking from a bottle, holding a phone) but
+  repeats the distance it was given unreliably. So every number on screen comes
+  from the LiDAR, never from the model.
+- **Built with an AI agent under a written rulebook.** The Jetson is operated
+  through [`agent/AGENTS.md`](agent/AGENTS.md): what an agent may do, what needs
+  the owner's approval, and what is forbidden, with field notes on every trap
+  already paid for.
 
 ## Status
 
-Early hardware phase, building in the plan's order:
+Built in the [spec's order](umwelt.md#build-order); each part has a
+verification gate that must pass before the next starts.
 
-- **Part 1 — LiDAR**: STL-27L reader over raw UART — CRC8 framing, sector
-  trigger, raw capture. Report gates pass.
-- **Part 2 — camera + calibration**: capture formats mapped, intrinsics
-  calibrated, LiDAR↔camera yaw alignment measured (`YAW_OFFSET 7.86°`) with
-  held-out edge-residual verification.
-- **Part 3 — detector**: yolo11n FP16 at 384×640 on bare TensorRT — 2.95 ms
-  GPU compute, 6.8 ms end-to-end, 99.9 % parity with the Ultralytics
-  reference, −2.8 pt mAP50-95 for the non-square shape.
-- **Step 3.5 — co-residency screen**: Cosmos-Reason2-2B on vLLM and the
-  detector ran together for 10 minutes on the 8 GB board, with 198 MB of
-  memory left at the tightest point.
-- **Part 4 — fusion and tracking**: boxes ranged by the LiDAR, α-β tracks,
-  closing time; built and tested indoors. The road gates (cars at 5–20 m)
-  are pending a road session. The camera is not rigidly mounted, so its yaw
-  is re-fitted each session from a person walking in view (`selfcal.sh`).
-- **Live demo**: the whole stack running together on the board — perception
-  loop, Cosmos as an asynchronous annotator, live viewer (see below). Built
-  ahead of the plan's order for a demo; the Part 6 value test and Part 7
-  soak are still to do.
+| Part | What | State |
+|---|---|---|
+| 1 | LiDAR reader over raw UART: CRC8 framing, sector trigger, raw capture | ✅ Gates pass |
+| 2 | Camera capture, intrinsics, LiDAR↔camera yaw alignment | ✅ Gates pass |
+| 3 | YOLO11n engine on bare TensorRT, parity gate | ✅ Gates pass |
+| 3.5 | Co-residency screen: VLM + detector, 10 min | ✅ 198 MB to spare |
+| 4 | Fusion and tracking: ranged boxes, tracks, closing time | 🟡 Indoor-tested; road session pending |
+| 6 | Asynchronous VLM client | 🟡 Running live; value test pending |
+| 7 | 30-minute screen and ≥ 2 h soak | ⬜ To do |
+| 8 | Live viewer (MJPEG) | 🟡 LAN demo done; in-car link pending |
 
-## The rig
+Parts 6 and 8 were built ahead of order for the live demo.
+
+## Results
+
+### The rig
 
 Camera stacked above the LiDAR, the Jetson beside them on the desk.
 
 ![The rig](results/rig.jpg)
 
-## Results
+### The live demo
 
-**Live demo — the whole stack on the Jetson, in a room (2 min 44 s).** Click
-the preview for the full video.
+Everything at once on the 8 GB board: LiDAR and camera at 10 Hz, YOLO11n on
+TensorRT, fusion and tracking, and Cosmos-Reason2-2B on vLLM.
+[Watch it](results/umwelt-live-demo.mp4). On screen:
 
-[![Umwelt live demo preview](results/umwelt-live-demo-preview.webp)](results/umwelt-live-demo.mp4)
-
-[Full video (MP4, 5.5 MB)](results/umwelt-live-demo.mp4)
-
-Everything runs at once on the 8 GB Orin Nano: the LiDAR and camera at 10 Hz,
-yolo11n on TensorRT, the fusion and tracker, and Cosmos-Reason2-2B on vLLM.
-On screen:
-
-- **Left — the camera.** The green box is the detected person, labelled with
-  the LiDAR range, the number of beams that hit them, the track ID and the
-  range rate. A red **CLOSING** banner appears when someone approaches fast
-  enough, with the time to reach the rig at that rate. The strip along the
-  bottom is every LiDAR return in view, coloured by range.
-- **Right, top — the LiDAR from above.** The rig is the triangle; grey dots
-  are walls and furniture; the person is highlighted with their track and
-  range.
-- **Right, bottom — the VLM.** Every ~6 s the frame and the LiDAR geometry
-  go to Cosmos, which answers what the person is doing. The answer
-  describes the moment it was asked about, shown with its latency and age;
-  it never slows the perception loop.
+- **Left, the camera.** The green box is the detected person, labelled with the
+  LiDAR range, the number of beams that hit them, the track ID and the range
+  rate. A red **CLOSING** banner appears when someone approaches fast enough,
+  with the time to reach the rig at that rate. The strip along the bottom is
+  every LiDAR return in view, coloured by range.
+- **Right, top: the LiDAR from above.** The rig is the triangle; grey dots are
+  walls and furniture; the person is highlighted with their track and range.
+- **Right, bottom: the VLM.** Every ~6 s the frame and the LiDAR geometry go to
+  Cosmos, which answers what the person is doing. Each answer is shown with its
+  latency and age; it never slows the perception loop.
 
 Over the run: 1,790 sweeps with none dropped, detection + fusion 10.4 ms per
-sweep, 30 VLM answers with no failures (4.0 s typical), and at least 270 MB
-of memory free throughout. Cosmos describes activities well — drinking from
-a bottle, holding a phone or a book — but is unreliable at repeating the
-distance it was given: the numbers on the boxes and the map come from the
-LiDAR, never from the language model. That split is the design.
+sweep, 30 VLM answers with no failures (4.0 s typical), and at least 270 MB of
+memory free throughout.
 
-**Part 1 — one LiDAR sweep, seen from above.** Range rings every metre; the
-green lines are the camera's field of view. The STL-27L sees one plane at
-0.45 m: walls, furniture legs, a doorway.
+### Part 1: one LiDAR sweep, seen from above
+
+Range rings every metre; the green lines are the camera's field of view. The
+STL-27L sees one plane at 0.45 m: walls, furniture legs, a doorway.
 
 ![LiDAR polar plot](results/part1-lidar-polar.png)
 
-**Part 2 — camera intrinsics.** The checkerboard frame before (top) and after
-(bottom) undistortion; the straightened edges are what keeps image columns
-honest as bearings.
+### Part 2: camera calibration
+
+The checkerboard before (top) and after (bottom) undistortion. Straight edges
+are what keep image columns honest as bearings.
 
 ![Undistortion check](results/part2-undistort-check.jpg)
 
-**Part 2 — LiDAR edges on the image.** Red lines are where the LiDAR finds
-depth edges, projected through the calibration; the strip along the bottom
-is every return, coloured by range. The edges land on the bottle's sides.
+Red lines are where the LiDAR finds depth edges, projected into the image
+through the calibration. They land on the bottle's sides.
 
 ![LiDAR edges on a bottle](results/part2-lidar-edges-bottle.jpg)
 ![LiDAR edges on a stack](results/part2-lidar-edges-stack.jpg)
 
-**Part 3 — detections on a street scene.** The 384×640 engine on frames from
-a Manhattan street video: green boxes are on-plane classes (the LiDAR should
-range them), orange are off-plane (traffic lights, signs).
+### Part 3: detections on a street scene
+
+The 384×640 engine on frames from a Manhattan street video. Green boxes are
+on-plane classes the LiDAR should range; orange are off-plane (traffic lights,
+signs).
 
 ![Road detections 1](results/part3-road-detections-1.jpg)
 ![Road detections 2](results/part3-road-detections-2.jpg)
 
-**Step 3.5 — co-residency.** Available memory and swap over the 10-minute
-screen: vLLM loads first, then the detector runs at the LiDAR's 10 Hz with a
-VLM request every 15 s. Neither crossed its declared limit.
+### Step 3.5: co-residency
+
+Available memory and swap over the 10-minute screen: vLLM loads first, then the
+detector runs at the LiDAR's 10 Hz with a VLM request every 15 s. Neither
+crossed its declared limit.
 
 ![Co-residency memory](results/part3.5-coresidency-memory.png)
 
+## Known limits
+
+Stated up front because they define where the results are valid
+([full table](umwelt.md#operating-envelope)):
+
+- **One plane.** Blind to overhangs, kerbs and anything above or below 0.45 m.
+  That gap is what the VLM is for.
+- **Range.** 25 m on white targets, about 10 m on black ones: at 50 km/h that
+  is under a second of warning on a dark car.
+- **Glass and mirrors** read as free space. Whether the VLM catches them is a
+  hypothesis to test, not an assumed capability.
+- **VLM latency** of seconds rules it out of any control decision.
+
+Valid for logging at ≤ 30 km/h, in parking lots, campus and residential roads,
+with a human driving.
+
+## Learn from this repo
+
+Each topic has working code and a spec section that explains the *why*,
+including the traps.
+
+| If you want to learn… | Read the code | Then the reasoning |
+|---|---|---|
+| Parsing a sensor's binary protocol off a serial port | [`umwelt/lidar.py`](umwelt/lidar.py) | [Part 1](umwelt.md#part-1--lidar-over-raw-uart) |
+| Camera calibration and LiDAR↔camera alignment | [`umwelt/calib.py`](umwelt/calib.py), [`umwelt/camera.py`](umwelt/camera.py) | [Part 2](umwelt.md#part-2--camera-and-calibration) |
+| Running YOLO on TensorRT without PyTorch | [`umwelt/detector.py`](umwelt/detector.py) | [Part 3](umwelt.md#part-3--detector-engine), [INT8 engines](docs/performance/int8-tensorrt-engines.md) |
+| Sensor fusion and simple tracking | [`umwelt/fusion.py`](umwelt/fusion.py) | [Part 4](umwelt.md#part-4--fusion-and-tracking) |
+| Serving a VLM on an 8 GB edge board | [`agent/launch_vllm.sh`](agent/launch_vllm.sh) | [Cosmos on vLLM](docs/cosmos-reason2-vllm.md), [Part 7](umwelt.md#part-7--co-residency-test) |
+| An async VLM annotator and live viewer | [`umwelt/live.py`](umwelt/live.py) | [Part 6](umwelt.md#part-6--vlm-client), [Part 8](umwelt.md#part-8--passenger-view-mjpeg-tap) |
+| Choosing a small VLM | | [VLM selection log](vlm-candidates-2026-09.md) |
+| Jetson pitfalls already paid for | | [Do not do these things](umwelt.md#do-not-do-these-things), [field notes](agent/FIELD_NOTES.md), [runbooks](docs/troubleshooting/README.md) |
+| Letting an AI agent operate hardware safely | [`agent/jetson.sh`](agent/jetson.sh) | [The rulebook](agent/AGENTS.md) |
+
+The tests sit beside the code (`umwelt/test_*.py`) and show each module's
+contract in a few lines.
+
+## Repository layout
+
+| Path | What it is |
+|---|---|
+| [`umwelt.md`](umwelt.md) | The spec: thesis, settled decisions, traps, build order, measurements |
+| [`umwelt/`](umwelt/) | The logger: `lidar.py`, `camera.py`, `calib.py`, `detector.py`, `fusion.py`, `live.py`, tests |
+| [`results/`](results/) | Figures and the demo video shown above |
+| [`agent/`](agent/) | Operating kit for the Jetson: agent rulebook, `jetson.sh`, vLLM launcher, hardware-doc tooling |
+| [`docs/`](docs/) | Runbooks (boot, storage, vLLM) and performance notes |
+| [`cameras/`](cameras/) | Camera profiles and capture-format findings |
+| [`src/`](src/) | Reference code inherited from learnJetson |
+| [`vlm-candidates-2026-09.md`](vlm-candidates-2026-09.md) | The VLM selection log that picked Cosmos-Reason2-2B |
+
+## Why "Umwelt"
+
+From Jakob von Uexküll (1934): an organism's *Umwelt* is the world as its
+senses let it perceive it, not the world as it is. A tick's Umwelt has three
+dimensions: butyric acid, warmth and touch. That is its whole world, and it is
+enough to live in.
+
+The STL-27L's Umwelt is a single horizontal plane. Everything above or below it
+does not exist, as far as the sensor is concerned. This project asks: with a
+$142 LiDAR plane and a 2B model, what can be measured, and what must be
+inferred? That question shapes every design decision, from the on-plane /
+off-plane class split to the entire role of the VLM. The full story is in
+[`umwelt.md`](umwelt.md).
+
 ## License
 
-[MIT](LICENSE). `agent/`, `docs/`, and `src/` are derived from
+[MIT](LICENSE). `agent/`, `docs/` and `src/` are derived from
 [osnava/learnJetson](https://github.com/osnava/learnJetson), also MIT.
