@@ -380,14 +380,18 @@ def fit_yaw(samples, grid=SELFCAL_GRID):
     while hi < len(curve) - 1 and curve[hi + 1] >= 0.99 * curve[i]:
         hi += 1
     i = (lo + hi) // 2
-    far = np.abs(grid - grid[i]) > math.radians(2)
-    return float(grid[i]), float(curve[i]), float(curve[far].max()), len(best), curve
+    while lo > 0 and curve[lo - 1] <= curve[lo]:            # the peak's lobe: down to the valleys
+        lo -= 1
+    while hi < len(curve) - 1 and curve[hi + 1] <= curve[hi]:
+        hi += 1
+    other = np.concatenate([curve[:lo], curve[hi + 1:]])
+    runner = float(other.max()) if len(other) else 0.0       # best separate peak, not the shoulder
+    return float(grid[i]), float(curve[i]), runner, len(best), curve
 
 
-def selfcal(recs, out_dir, rig_dir=RIG_DIR, engine=ENGINE):
-    """Fit YAW_OFFSET from the recordings themselves; write out_dir/{intrinsics,extrinsic}.json.
+def selfcal_samples(recs, rig_dir=RIG_DIR, engine=ENGINE):
+    """fit_yaw's input: per paired sweep, on-plane box spans at yaw 0 and foreground cluster spans.
     Needs something on-plane that moves (a person walking, traffic): the static scene is background."""
-    import shutil
     import cv2
     from detector import Detector
     import calib
@@ -407,6 +411,13 @@ def selfcal(recs, out_dir, rig_dir=RIG_DIR, engine=ENGINE):
                      if d.cls in ON_PLANE and d.x1 > 1 and d.x2 < rig.width - 1]   # edge-cut boxes: true width unknown
             if spans:
                 samples.append((spans, [(c[0][1], c[-1][1]) for c in calib._clusters(s.points, bg)]))
+    return samples
+
+
+def selfcal(recs, out_dir, rig_dir=RIG_DIR, engine=ENGINE):
+    """Fit YAW_OFFSET from the recordings themselves; write out_dir/{intrinsics,extrinsic}.json."""
+    import shutil
+    samples = selfcal_samples(recs, rig_dir, engine)
     fit = fit_yaw(samples)
     if fit is None:
         raise SystemExit('selfcal: no on-plane boxes with LiDAR clusters')
