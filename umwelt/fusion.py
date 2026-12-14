@@ -468,7 +468,8 @@ def _overlay(img, rig, dets, clusters, path=None):
             txt += f' #{d.track.id}.{d.track.gen}'
             if ok and d.track.n_rate >= MIN_RATE_UPDATES:
                 txt += f' {d.track.rate:+.2f}m/s'
-        cv2.putText(img, txt, (int(d.x1), max(10, int(d.y1) - 3)), cv2.FONT_HERSHEY_SIMPLEX, 0.35, col, 1)
+        ty = int(d.y1) - 3 if d.y1 >= 14 else int(d.y1) + 12          # a box at the top edge: label inside it
+        cv2.putText(img, txt, (int(d.x1) + 2, ty), cv2.FONT_HERSHEY_SIMPLEX, 0.35, col, 1)
     if path:
         cv2.imwrite(path, img)
     return img

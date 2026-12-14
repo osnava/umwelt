@@ -7,8 +7,9 @@ fusion.jsonl, vlm.jsonl and summary.json.
     python3 live.py --out DIR [--rig DIR] [--seconds 0] [--video] [--vlm-periodic]
 
 live.sh starts vLLM first. Without vLLM on :8010 the loop runs and the VLM stays off.
---vlm-periodic is the §8.2 demo mode: ask every cooldown even with no §6.1 event. Never on a
-measurement drive.
+--vlm-periodic is the §8.2 demo mode: skip the §6.1 events, ask every cooldown about the
+nearest person (one free sentence, not the bounded format); --vlm-cooldown shortens the
+cooldown. Never on a measurement drive.
 """
 import argparse
 import base64
@@ -175,6 +176,8 @@ def build_prompt(rec, persistent, reason, hfov_deg, w=640, h=360):
         L += [''] + [f"UNMATCHED LIDAR (return, no detection): cluster {_centre_deg(c['span_deg']):+.0f}°"
                      f"±{(c['span_deg'][1] - c['span_deg'][0]) / 2:.1f}°, {c['range_m']:.1f}m, {c['n']} beams" for c in un]
     tail = 'Answer with visible / uncertain / unreadable plus one sentence.'
+    if reason == 'periodic':                                 # §8.2 demo: a description, not a bounded check
+        tail = 'Answer in one plain sentence.'
     people = [d for d in ranged if d['cls'] == 0 and d['track']]
     about = None
     if reason == 'unresolved' and unresolved:
@@ -199,9 +202,9 @@ def build_prompt(rec, persistent, reason, hfov_deg, w=640, h=360):
 class VLM:
     """§6.1: one worker, no backlog, cooldown from dispatch, immutable snapshot, never blocks the loop."""
 
-    def __init__(self, log_path, hfov_deg, periodic=False):
+    def __init__(self, log_path, hfov_deg, periodic=False, cooldown=VLM_COOLDOWN):
         self.log = open(log_path, 'a')
-        self.hfov, self.periodic = hfov_deg, periodic
+        self.hfov, self.periodic, self.cooldown = hfov_deg, periodic, cooldown
         self.last = -1e9
         self.inflight = False
         self.answer = None
@@ -232,14 +235,14 @@ class VLM:
         if new:
             self.asked.update(new)
             return new[0][0]
-        return 'periodic' if self.periodic else None
+        return None
 
     def tick(self, rec, img):
         persistent = self._persistent(rec['unmatched'])
         now = time.monotonic()
-        if not self.up or self.inflight or now - self.last < VLM_COOLDOWN:
+        if not self.up or self.inflight or now - self.last < self.cooldown:
             return
-        reason = self.worth_asking(rec, persistent)
+        reason = 'periodic' if self.periodic else self.worth_asking(rec, persistent)
         if not reason:
             return
         self.last = now                                     # reserve BEFORE spawning
@@ -398,6 +401,7 @@ def main():
     ap.add_argument('--seconds', type=float, default=0, help='0 = until Ctrl-C / SIGTERM')
     ap.add_argument('--video', action='store_true', help='write view/ frames and view.mp4')
     ap.add_argument('--vlm-periodic', action='store_true', help='demo mode (§8.2): ask every cooldown')
+    ap.add_argument('--vlm-cooldown', type=float, default=VLM_COOLDOWN, help='demo only; §6.1 says 15 s')
     ap.add_argument('--cam', default=(glob.glob('/dev/v4l/by-id/*EMEET*-video-index0') or [None])[0])
     ap.add_argument('--lidar', default=(glob.glob('/dev/serial/by-id/*CP2102*') or [None])[0])
     a = ap.parse_args()
@@ -408,7 +412,7 @@ def main():
     subprocess.run(['v4l2-ctl', '-d', a.cam, '-c', CTRLS], check=True)
     rig, det, tracker = fusion.Rig(a.rig), Detector(fusion.ENGINE), fusion.Tracker()
     hfov = 2 * math.degrees(math.atan(rig.width / 2 / rig.fx))
-    vlm = VLM(os.path.join(a.out, 'vlm.jsonl'), hfov, a.vlm_periodic)
+    vlm = VLM(os.path.join(a.out, 'vlm.jsonl'), hfov, a.vlm_periodic, a.vlm_cooldown)
     tap = Tap() if os.environ.get('VIEWER') == '1' else None
     if a.video:
         os.makedirs(os.path.join(a.out, 'view'), exist_ok=True)
