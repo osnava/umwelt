@@ -1401,8 +1401,10 @@ Part 2 implementation notes (2026-12-13; calibration files
   not a pass; a gradient-based image edge finder would make it one honestly.
   Overlays: `/ssd/umwelt/rec/20261213-verify20/verify*/`,
   `/ssd/umwelt/rec/20261213-edgespots/edge_check.json`.
-- Open for the owner: camera-to-LiDAR vertical gap (not needed for bearing),
-  mains frequency.
+- Camera lens centre sits ~5 cm above the LiDAR scan plane (owner, by ruler,
+  2026-12-13). Not used for bearings; with a level camera the plane falls at
+  image row ≈ cy + fy·0.05/r (≈203 px at 1 m, ≈182 px at 4 m).
+- Open for the owner: mains frequency.
 
 State plainly which `[HUMAN]` steps remain outstanding. Do not report the build
 complete while Part 2 calibration is unverified — every downstream number
