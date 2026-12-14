@@ -49,7 +49,11 @@ def intrinsics(log_dirs, out, square_mm, cols=9, rows=6, step=2, max_views=60):
     picked = picked[:max_views]
 
     def solve(views):
-        rms, K, dist, rv, tv = cv2.calibrateCamera([obj] * len(views), [c for _, c in views], size, None, None)
+        # k3 fixed at 0 (2026-12-13): the free 5-term fit paid k2 +0.70 against
+        # k3 -1.20 for 0.015 px less RMS; that pair bends hard outside the corners'
+        # coverage. After YAW_OFFSET, the two models' bearings agree within ~0.15 deg.
+        rms, K, dist, rv, tv = cv2.calibrateCamera([obj] * len(views), [c for _, c in views], size, None, None,
+                                                   flags=cv2.CALIB_FIX_K3)
         errs = [float(np.sqrt(np.mean(np.sum(
             (cv2.projectPoints(obj, r, t, K, dist)[0].reshape(-1, 2) - c) ** 2, 1))))
             for (_, c), r, t in zip(views, rv, tv)]
