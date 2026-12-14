@@ -3,7 +3,7 @@ thin vertical object placed at several spots across the FOV. Inputs are
 camera.py recordings.
 
     python3 calib.py intrinsics <run> [<run> ...] --square-mm 19.33 --out /ssd/umwelt/rig/intrinsics.json
-    python3 calib.py yaw --intrinsics /ssd/umwelt/rig/intrinsics.json <placements-run> [--background <empty-scene-run>]
+    python3 calib.py yaw --intrinsics /ssd/umwelt/rig/intrinsics.json <run> [<run> ...] [--background <empty-scene-run>]
 """
 import argparse
 import glob
@@ -110,13 +110,14 @@ def _bin(bearing_rad):
     return round(math.degrees(bearing_rad) / BIN_DEG)
 
 
-def _background(log_dir, pct=80):
+def _background(log_dirs, pct=80):
     """bearing bin -> far-edge range (m): the 80th percentile, so an object that
     visits a bearing only briefly (one placement) drops out of the background."""
     bins = {}
-    for s in lidar.replay_sectors(log_dir, CAL_HALF_FOV_DEG):
-        for b, r, _ in s.points:
-            bins.setdefault(_bin(b), []).append(r)
+    for d in log_dirs:
+        for s in lidar.replay_sectors(d, CAL_HALF_FOV_DEG):
+            for b, r, _ in s.points:
+                bins.setdefault(_bin(b), []).append(r)
     return {k: float(np.percentile(v, pct)) for k, v in bins.items()}
 
 
@@ -185,22 +186,25 @@ def _object_column(bg_img, img, thresh=30, top_frac=0.2):
     return float(xs[sel].mean()), float(ys[sel].mean()), int(np.ptp(xs[sel]) + 1)
 
 
-def yaw(intr_path, bg_run, run):
+def yaw(intr_path, bg_run, runs):
     """Fit bearing_ccw = -atan(x_undistorted) + YAW_OFFSET on alternate placements,
     validate on the rest. Sign gate: LiDAR-vs-camera slope ~ +1 (mirrored = -1).
     bg_run None: the placements run is its own background (far-edge ranges,
-    per-pixel median), as the object stays only briefly at each spot."""
-    bg_run = bg_run or run
+    per-pixel median), as the object stays only briefly at each spot.
+    runs: one continuous recording, or one short recording per spot."""
     intr = json.load(open(intr_path))
     K = np.array([[intr['fx'], 0, intr['cx']], [0, intr['fy'], intr['cy']], [0, 0, 1]])
     dist = np.array(intr['dist_k1_k2_p1_p2_k3'])
-    bg = _background(bg_run)
-    frames = _frames(run)
-    spots = placements(bg, run)
-    held = [[q for t, q in frames if t0 <= t <= t1] for t0, t1, _, _ in spots]
-    bg_img = _median_image([q for _, q in _frames(bg_run)]) if bg_run != run else None
+    bg = _background([bg_run] if bg_run else runs)
+    spots, held = [], []
+    for run in runs:
+        frames = _frames(run)
+        for t0, t1, b, r in placements(bg, run):
+            spots.append((t0, t1, b, r, run, frames[0][0]))
+            held.append([q for t, q in frames if t0 <= t <= t1])
+    bg_img = _median_image([q for _, q in _frames(bg_run)]) if bg_run else None
     rows = []
-    for (t0, t1, b, r), paths in zip(spots, held):
+    for (t0, t1, b, r, run, tr0), paths in zip(spots, held):
         # Self-background: the median of the OTHER spots' frames, where this spot is empty.
         others = [q for h in held if h is not paths for q in h[::max(1, len(h) // 5)][:5]]
         if bg_img is None and not others:
@@ -212,7 +216,7 @@ def yaw(intr_path, bg_run, run):
             print(f'placement at {math.degrees(b):.1f} deg: not found in the image')
             continue
         x = cv2.undistortPoints(np.array([[[im[0], im[1]]]], np.float32), K, dist).ravel()[0]
-        rows.append({'t_s': (t0 - frames[0][0]) / 1e9, 'hold_s': (t1 - t0) / 1e9, 'lidar_deg': math.degrees(b),
+        rows.append({'run': os.path.basename(run), 't_s': (t0 - tr0) / 1e9, 'hold_s': (t1 - t0) / 1e9, 'lidar_deg': math.degrees(b),
                      'range_m': r, 'u': im[0], 'v': im[1], 'u_width': im[2], 'cam_deg': math.degrees(-math.atan(x)),
                      'frame': os.path.basename(paths[len(paths) // 2])})
     if len(rows) < 3:
@@ -245,12 +249,12 @@ def main():
     p = sub.add_parser('yaw')
     p.add_argument('--intrinsics', required=True)
     p.add_argument('--background', help='empty-scene run; default: the placements run itself')
-    p.add_argument('run')
+    p.add_argument('runs', nargs='+')
     a = ap.parse_args()
     if a.cmd == 'intrinsics':
         intrinsics(a.log_dirs, a.out, a.square_mm)
     else:
-        yaw(a.intrinsics, a.background, a.run)
+        yaw(a.intrinsics, a.background, a.runs)
 
 
 if __name__ == '__main__':
