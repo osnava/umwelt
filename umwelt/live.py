@@ -419,6 +419,7 @@ def main():
     while src.nframes == 0 and not src.stop.is_set() and not stop.is_set() and time.monotonic() < t_wait:
         time.sleep(0.05)
     src.slot.take()                                         # sweeps from before the first frame never pair
+    replaced0 = src.slot.replaced
     log = open(os.path.join(a.out, 'fusion.jsonl'), 'w')
     t0 = time.monotonic()
     sweeps = unsync = nview = 0
@@ -480,7 +481,7 @@ def main():
         tot = [x['detect'] + x['fuse'] for x in lat]
         summary = {
             'duration_s': round(time.monotonic() - t0, 1), 'sweeps': sweeps, 'unsynchronized_sweeps': unsync,
-            'replaced_sectors': src.slot.replaced, 'frames': src.nframes, 'camera_stalls': src.stalls,
+            'replaced_sectors': src.slot.replaced - replaced0, 'frames': src.nframes, 'camera_stalls': src.stalls,
             'camera_start_attempts': src.start_attempts, 'camera_error': src.error,
             'crc_failures': src.framer.crc_failures, 'watchdog_trips': src.trig.watchdog_trips,
             'writer_drops': [src.fw.drops, src.lw.drops], 'min_avail_mb': min_avail, 'abort': abort,
