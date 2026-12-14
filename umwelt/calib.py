@@ -3,7 +3,7 @@ thin vertical object placed at several spots across the FOV. Inputs are
 camera.py recordings.
 
     python3 calib.py intrinsics <run> [<run> ...] --square-mm 19.33 --out /ssd/umwelt/rig/intrinsics.json
-    python3 calib.py yaw --intrinsics /ssd/umwelt/rig/intrinsics.json --background <empty-scene-run> <placements-run>
+    python3 calib.py yaw --intrinsics /ssd/umwelt/rig/intrinsics.json <placements-run> [--background <empty-scene-run>]
 """
 import argparse
 import glob
@@ -97,7 +97,7 @@ def _frames(log_dir):
         return [(int(r.split(',')[1]), os.path.join(log_dir, 'frames', f'{int(r.split(",")[0]):06d}.jpg')) for r in f]
 
 
-def _median_image(paths, n=15):
+def _median_image(paths, n=31):
     step = max(1, len(paths) // n)
     return np.median([cv2.imread(p, cv2.IMREAD_GRAYSCALE) for p in paths[::step][:n]], axis=0).astype(np.uint8)
 
@@ -109,13 +109,14 @@ def _bin(bearing_rad):
     return round(math.degrees(bearing_rad) / BIN_DEG)
 
 
-def _background(log_dir):
-    """bearing bin -> median range (m) of the empty scene."""
+def _background(log_dir, pct=80):
+    """bearing bin -> far-edge range (m): the 80th percentile, so an object that
+    visits a bearing only briefly (one placement) drops out of the background."""
     bins = {}
     for s in lidar.replay_sectors(log_dir):
         for b, r, _ in s.points:
             bins.setdefault(_bin(b), []).append(r)
-    return {k: float(np.median(v)) for k, v in bins.items()}
+    return {k: float(np.percentile(v, pct)) for k, v in bins.items()}
 
 
 def _clusters(points, bg, margin_m=0.15):
@@ -127,7 +128,7 @@ def _clusters(points, bg, margin_m=0.15):
             out.append(cur)
             cur = []
         cur.append((k, b, r))
-    return out + ([cur] if cur else [])
+    return [c for c in out + ([cur] if cur else []) if len(c) >= 3]   # 1-2 points: edge noise
 
 
 def placements(bg, log_dir, max_width_deg=10.0, min_sectors=30, still_deg=0.5):
@@ -175,7 +176,10 @@ def _object_column(bg_img, img, thresh=30, top_frac=0.2):
 
 def yaw(intr_path, bg_run, run):
     """Fit bearing_ccw = -atan(x_undistorted) + YAW_OFFSET on alternate placements,
-    validate on the rest. Sign gate: LiDAR-vs-camera slope ~ +1 (mirrored = -1)."""
+    validate on the rest. Sign gate: LiDAR-vs-camera slope ~ +1 (mirrored = -1).
+    bg_run None: the placements run is its own background (far-edge ranges,
+    per-pixel median), as the object stays only briefly at each spot."""
+    bg_run = bg_run or run
     intr = json.load(open(intr_path))
     K = np.array([[intr['fx'], 0, intr['cx']], [0, intr['fy'], intr['cy']], [0, 0, 1]])
     dist = np.array(intr['dist_k1_k2_p1_p2_k3'])
@@ -220,7 +224,7 @@ def main():
     p.add_argument('--out', required=True)
     p = sub.add_parser('yaw')
     p.add_argument('--intrinsics', required=True)
-    p.add_argument('--background', required=True)
+    p.add_argument('--background', help='empty-scene run; default: the placements run itself')
     p.add_argument('run')
     a = ap.parse_args()
     if a.cmd == 'intrinsics':
