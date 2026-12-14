@@ -129,20 +129,20 @@ def _clusters(points, bg, margin_m=0.15):
             out.append(cur)
             cur = []
         cur.append((k, b, r))
-    return [c for c in out + ([cur] if cur else []) if len(c) >= 3]   # 1-2 points: edge noise
+    return [c for c in out + ([cur] if cur else []) if len(c) >= 5]   # fewer: edge flicker (a 9 cm bottle at 3 m gives ~10)
 
 
 def placements(bg, log_dir, max_width_deg=10.0, min_sectors=30, still_deg=0.5):
     """Stretches of >= min_sectors where the LiDAR sees exactly one small new object,
-    holding still: [(t0_ns, t1_ns, bearing_rad, range_m)]."""
+    holding still: [(t0_ns, t1_ns, bearing_rad, range_m)]. Wide clusters (the
+    operator standing beside the rig) are ignored, not disqualifying."""
     clean = []
     for s in lidar.replay_sectors(log_dir, CAL_HALF_FOV_DEG):
-        cl = _clusters(s.points, bg)
-        ok = len(cl) == 1 and len(cl[0]) >= 3 and \
-            math.degrees(cl[0][-1][1] - cl[0][0][1]) <= max_width_deg
+        small = [c for c in _clusters(s.points, bg) if math.degrees(c[-1][1] - c[0][1]) <= max_width_deg]
+        ok = len(small) == 1
         clean.append((s.t_start_ns, s.t_end_ns,
-                      float(np.median([b for _, b, _ in cl[0]])) if ok else None,
-                      float(np.median([r for _, _, r in cl[0]])) if ok else None))
+                      float(np.median([b for _, b, _ in small[0]])) if ok else None,
+                      float(np.median([r for _, _, r in small[0]])) if ok else None))
     out, seg = [], []
 
     def close():
@@ -199,7 +199,9 @@ def yaw(intr_path, bg_run, run):
                      'range_m': r, 'u': im[0], 'v': im[1], 'u_width': im[2], 'cam_deg': math.degrees(-math.atan(x)),
                      'frame': os.path.basename(paths[len(paths) // 2])})
     if len(rows) < 3:
-        raise SystemExit(f'only {len(rows)} placements found')
+        for r in rows:
+            print(json.dumps({k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()}))
+        raise SystemExit(f'only {len(rows)} placements found; need 3+')
     cam = np.array([r['cam_deg'] for r in rows])
     lid = np.array([r['lidar_deg'] for r in rows])
     slope = float(np.polyfit(cam, lid, 1)[0])
