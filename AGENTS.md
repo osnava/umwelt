@@ -34,5 +34,10 @@ new files.
   read-only, per the rulebook, before building on them.
 - Machine identity (IPs, MAC) belongs only in the gitignored
   `agent/inventory.md` and `agent/inventory.sh`.
-- Open, for the owner, before Part 1 code: where Umwelt code lives, and
-  how it reaches the Jetson (clone there, or `scp`).
+- Umwelt code lives in `umwelt/` in this repo (owner, 2026-12-13). The
+  repo is cloned on the Jetson at `~/umwelt` with
+  `receive.denyCurrentBranch=updateInstead`: commit here, then
+  `git push jetson <branch>` updates the Jetson's working tree. The
+  `jetson` remote is local git config only; its address is in
+  `agent/inventory.md`. Recordings go under `/ssd/umwelt/`, never into
+  the repo.
