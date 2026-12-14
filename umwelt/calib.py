@@ -198,7 +198,7 @@ def _object_column(bg_img, img, thresh=30, top_frac=0.3, min_area=100):
             float(np.median([a for a, _ in body])) - 0.5, float(np.median([b for _, b in body])) + 0.5)
 
 
-def yaw(intr_path, bg_run, runs, out=None):
+def yaw(intr_path, bg_run, runs, out=None, check_yaw=None):
     """Fit bearing_ccw = -atan(x_undistorted) + YAW_OFFSET on alternate placements,
     validate on the rest. Sign gate: LiDAR-vs-camera slope ~ +1 (mirrored = -1).
     bg_run None: the placements run is its own background (far-edge ranges,
@@ -252,9 +252,10 @@ def yaw(intr_path, bg_run, runs, out=None):
     # Validation done on the withheld half; the final value uses every placement.
     off_all = float(np.mean(lid - cam))
     loo = sorted(abs((lid[i] - cam[i]) - np.mean(np.delete(lid - cam, i))) for i in range(len(rows)))
-    # §2.3: both side edges of each placement, projected with a yaw fitted WITHOUT it.
+    # §2.3: both side edges of each placement, projected with a yaw fitted WITHOUT it
+    # (check_yaw: a yaw from other recordings, for a fully independent check).
     for i, r in enumerate(rows):
-        o = float(np.mean(np.delete(lid - cam, i)))
+        o = check_yaw if check_yaw is not None else float(np.mean(np.delete(lid - cam, i)))
         r['edge_residual_deg'] = [r['lidar_left_deg'] - r['cam_left_deg'] - o, r['lidar_right_deg'] - r['cam_right_deg'] - o]
     ed = np.array([e for r in rows for e in r['edge_residual_deg']])
     ea = np.abs(ed)
@@ -357,6 +358,7 @@ def main():
     p.add_argument('--background', help='empty-scene run; default: the placements run itself')
     p.add_argument('runs', nargs='+')
     p.add_argument('--out')
+    p.add_argument('--check-yaw', type=float, help='score edges with this fixed yaw (deg) instead of leave-one-out')
     p = sub.add_parser('verify')
     p.add_argument('--intrinsics', required=True)
     p.add_argument('--extrinsic', required=True)
@@ -366,7 +368,7 @@ def main():
     if a.cmd == 'intrinsics':
         intrinsics(a.log_dirs, a.out, a.square_mm)
     elif a.cmd == 'yaw':
-        yaw(a.intrinsics, a.background, a.runs, a.out)
+        yaw(a.intrinsics, a.background, a.runs, a.out, a.check_yaw)
     else:
         verify(a.intrinsics, a.extrinsic, a.runs, a.out)
 
