@@ -156,3 +156,16 @@ def test_a_wide_close_object_keeps_its_track_when_its_centre_wanders():
     second = det(2, 36)                         # centre moved 7 deg, spans still overlap 78 %
     tr.match([second])
     assert second.track is first.track and tr.created == 1
+
+
+def test_fit_yaw_recovers_offset_against_a_wall():
+    # three people seen over 2 sweeps, true yaw +12 deg, plus a wall cluster that overlaps everything
+    r = math.radians
+    people = [(-20, -14), (-3, 2), (10, 18)]
+    samples = []
+    for k in range(2):
+        spans = [(r(lo - 12 + k), r(hi - 12 + k)) for lo, hi in people]
+        clusters = [(r(lo + k + 1), r(hi + k - 1)) for lo, hi in people] + [(r(-40), r(40))]
+        samples.append((spans, clusters))
+    yaw, score, runner, n, _ = fusion.fit_yaw(samples * 20)
+    assert abs(math.degrees(yaw) - 12) < 0.15 and n == 120 and runner < 0.8 * score

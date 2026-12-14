@@ -7,6 +7,7 @@ LiDAR's convention; image columns map to them through the Part 2 calibration
 (undistort, then bearing = -atan(x) + YAW_OFFSET).
 
     python3 fusion.py run <rec> [<rec> ...] --out DIR [--overlay-every 10] [--rig /ssd/umwelt/rig]
+    python3 fusion.py selfcal <rec> [<rec> ...] --out RIGDIR [--rig /ssd/umwelt/rig]
 
 Replays camera.py recordings through the shipping detector and this module:
 fusion.jsonl (one line per paired sweep), summary.json (§4.6 numbers), overlays.
@@ -22,7 +23,7 @@ import numpy as np
 
 import camera
 import lidar
-from detector import DRIVE_CLASSES, OFF_PLANE
+from detector import DRIVE_CLASSES, OFF_PLANE, ON_PLANE
 
 RIG_DIR = '/ssd/umwelt/rig'
 ENGINE = '/ssd/umwelt/det/yolo11n-fp16-384x640.engine'
@@ -46,6 +47,14 @@ MAX_GAP_S = 0.35                    # longer without a range: the rate is reset,
 MIN_RATE_UPDATES = 3
 DEADBAND = -0.5                     # m/s: rates above this are not_closing (initial value, §4.4)
 VRU = {0, 1, 3}                     # person, bicycle, motorcycle: one group, riders flicker between them
+
+# Self-calibration (deviation from §2.2, 2026-12-14): the camera is not rigidly fixed to the LiDAR,
+# so YAW_OFFSET is refit per session from the scene: the yaw that best lines up on-plane boxes with
+# LiDAR clusters. Intrinsics stay the Part 2 ones.
+SELFCAL_GRID = np.radians(np.arange(-45.0, 45.01, 0.1))
+SELFCAL_HALF_FOV_DEG = 60.0         # replay sector wider than the camera at any yaw on the grid
+SELFCAL_MIN_BOXES = 30
+SELFCAL_MAX_RUNNER = 0.8            # best peak > 2° away must score below 80 % of the best: else refuse
 
 
 @dataclass
@@ -348,6 +357,64 @@ def _record(rec, t, skew_ns, lat, dets, clusters):
             'lat_ms': lat, 'clusters': len(clusters), 'dets': out, 'unmatched': un}
 
 
+def fit_yaw(samples, grid=SELFCAL_GRID):
+    """samples: [(box spans at yaw 0, cluster spans)], spans (lo, hi) in radians. A box's span at
+    yaw y is its yaw-0 span + y, so score every y at once: mean over boxes of the best bearing-span
+    IoU with any cluster. Returns (yaw, score, runner_up, boxes, curve) or None."""
+    best = []
+    for spans, cl in samples:
+        if not cl:
+            continue
+        c = np.array(cl)
+        for lo, hi in spans:
+            l, h = lo + grid[:, None], hi + grid[:, None]
+            inter = np.clip(np.minimum(h, c[:, 1]) - np.maximum(l, c[:, 0]), 0, None)
+            best.append((inter / ((h - l) + (c[:, 1] - c[:, 0]) - inter)).max(1))
+    if not best:
+        return None
+    curve = np.mean(best, 0)
+    i = int(curve.argmax())
+    far = np.abs(grid - grid[i]) > math.radians(2)
+    return float(grid[i]), float(curve[i]), float(curve[far].max()), len(best), curve
+
+
+def selfcal(recs, out_dir, rig_dir=RIG_DIR, engine=ENGINE):
+    """Fit YAW_OFFSET from the recordings themselves; write out_dir/{intrinsics,extrinsic}.json."""
+    import shutil
+    import cv2
+    from detector import Detector
+    rig, det = Rig(rig_dir), Detector(engine)
+    rig.yaw = 0.0
+    samples = []
+    for rec in recs:
+        frames = _frames(rec)
+        sectors = list(lidar.replay_sectors(rec, SELFCAL_HALF_FOV_DEG))
+        pairs = camera.pair([(s.t_start_ns + s.t_end_ns) // 2 for s in sectors], [t for t, _ in frames])
+        for s, (j, _) in zip(sectors, pairs):
+            if j is None:
+                continue
+            dets = merge_riders([Det(*map(float, r[:5]), int(r[5])) for r in det(cv2.imread(frames[j][1]))])
+            spans = [rig.span(d) for d in dets
+                     if d.cls in ON_PLANE and d.x1 > 1 and d.x2 < rig.width - 1]   # edge-cut boxes: true width unknown
+            if spans:
+                samples.append((spans, [(c.lo, c.hi) for c in cluster_sector(s.points) if c.n >= MIN_BEAMS]))
+    fit = fit_yaw(samples)
+    if fit is None:
+        raise SystemExit('selfcal: no on-plane boxes with LiDAR clusters')
+    yaw, score, runner, n, _ = fit
+    report = {'yaw_offset_deg': round(math.degrees(yaw), 2), 'score': round(score, 3),
+              'runner_up_score': round(runner, 3), 'boxes': n, 'sweeps': len(samples),
+              'previous_yaw_deg': round(json.load(open(os.path.join(rig_dir, 'extrinsic.json')))['yaw_offset_deg'], 2),
+              'recs': [os.path.abspath(r) for r in recs], 'method': 'selfcal: box/cluster span IoU grid search'}
+    print(json.dumps(report))
+    if n < SELFCAL_MIN_BOXES or runner >= SELFCAL_MAX_RUNNER * score:
+        raise SystemExit(f'selfcal: REFUSED (boxes {n} < {SELFCAL_MIN_BOXES} or runner-up peak '
+                         f'{runner:.3f} >= {SELFCAL_MAX_RUNNER} x best {score:.3f}); nothing written')
+    os.makedirs(out_dir, exist_ok=True)
+    shutil.copy(os.path.join(rig_dir, 'intrinsics.json'), out_dir)
+    json.dump(report, open(os.path.join(out_dir, 'extrinsic.json'), 'w'), indent=1)
+
+
 def _frames(rec):
     with open(os.path.join(rec, 'frames.csv')) as f:
         next(f)
@@ -449,8 +516,15 @@ def main():
     p.add_argument('--out', required=True)
     p.add_argument('--overlay-every', type=int, default=0)
     p.add_argument('--rig', default=RIG_DIR, help='dir with intrinsics.json + extrinsic.json')
+    p = sub.add_parser('selfcal', help='refit YAW_OFFSET from the scene; writes a rig dir for run --rig')
+    p.add_argument('recs', nargs='+')
+    p.add_argument('--out', required=True)
+    p.add_argument('--rig', default=RIG_DIR, help='source of intrinsics.json (and the previous yaw, reported)')
     a = ap.parse_args()
-    run(a.recs, a.out, a.overlay_every, a.rig)
+    if a.cmd == 'selfcal':
+        selfcal(a.recs, a.out, a.rig)
+    else:
+        run(a.recs, a.out, a.overlay_every, a.rig)
 
 
 if __name__ == '__main__':
