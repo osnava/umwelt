@@ -33,9 +33,11 @@ RANGE_PCT = 20                      # not min (strays), not mean (gaps)
 BEAM_RAD = math.radians(0.167)
 GAP_RAD = math.radians(1.0)         # an angular hole wider than ~6 beams splits a cluster
 JUMP_M, JUMP_REL = 0.3, 0.05        # a range step over 0.3 m + 5 % of range splits a cluster
-CONTAIN_MIN = 0.5                   # a candidate cluster lies at least half inside the box's span
+CONTAIN_MIN = 0.5                   # a candidate cluster lies at least half inside the box's span ...
+COVER_MIN = 0.8                     # ... or covers the box: then only its returns inside the span count
 AMBIG_RATIO = 0.7                   # runner-up scoring >= 70 % of the best: ambiguous unless a track decides
-TRACK_GATE_RAD = math.radians(4.0)  # detection-to-track bearing gate per sweep
+TRACK_GATE_RAD = math.radians(4.0)  # detection-to-track gate: centres this close ...
+TRACK_IOU_MIN = 0.3                 # ... or bearing spans overlapping this much (wide, close objects)
 RANGE_GATE_M, RANGE_GATE_REL = 1.0, 0.1   # innovation beyond this is a discontinuity, not motion
 ALPHA = 0.3
 BETA = ALPHA ** 2 / (2 - ALPHA)
@@ -50,8 +52,10 @@ VRU = {0, 1, 3}                     # person, bicycle, motorcycle: one group, ri
 class Cluster:
     lo: float                       # bearing span, CCW radians, lo < hi
     hi: float
+    bearings: list
     ranges: list
     owner: object = None
+    parent: object = None           # a box-sized segment of a longer cluster (parked cars in a row)
 
     @property
     def n(self):
@@ -70,7 +74,7 @@ class Cluster:
 class Track:
     id: int
     cls: int
-    bearing: float
+    span: tuple
     gen: int = 0                    # +1 at every discontinuity: rate history before it is void
     range: float = None
     rate: float = 0.0
@@ -170,11 +174,11 @@ def cluster_sector(points):
     out, cur = [], []
     for b, r in pts:
         if cur and (b - cur[-1][0] > GAP_RAD or abs(r - cur[-1][1]) > JUMP_M + JUMP_REL * min(r, cur[-1][1])):
-            out.append(Cluster(cur[0][0], cur[-1][0], [q for _, q in cur]))
+            out.append(Cluster(cur[0][0], cur[-1][0], [b for b, _ in cur], [q for _, q in cur]))
             cur = []
         cur.append((b, r))
     if cur:
-        out.append(Cluster(cur[0][0], cur[-1][0], [q for _, q in cur]))
+        out.append(Cluster(cur[0][0], cur[-1][0], [b for b, _ in cur], [q for _, q in cur]))
     return out
 
 
@@ -192,8 +196,16 @@ def associate(dets, clusters, t):
         for c in clusters:
             clo, chi = c.lo - BEAM_RAD / 2, c.hi + BEAM_RAD / 2
             inter = min(hi, chi) - max(lo, clo)
-            if inter > 0 and inter / (chi - clo) >= CONTAIN_MIN:
-                cands.append((inter / (chi - clo) * min(1.0, inter / (hi - lo)), c))
+            if inter <= 0:
+                continue
+            contain, cover = inter / (chi - clo), min(1.0, inter / (hi - lo))
+            if contain >= CONTAIN_MIN:
+                cands.append((contain * cover, c))
+            elif cover >= COVER_MIN:
+                inside = [(b, r) for b, r in zip(c.bearings, c.ranges) if lo <= b <= hi]
+                if inside:
+                    cands.append((cover, Cluster(inside[0][0], inside[-1][0], [b for b, _ in inside],
+                                                 [r for _, r in inside], parent=c)))
         cands.sort(key=lambda sc: (-sc[0], sc[1].lo))
         d.candidates = len(cands)
         if not cands:
@@ -218,6 +230,8 @@ def associate(dets, clusters, t):
             d.status = 'ambiguous'
             continue
         c.owner, d.cluster = d, c
+        if c.parent is not None and c.parent.owner is None:
+            c.parent.owner = d                  # explained, at least in part: not unmatched
         if c.n < MIN_BEAMS:
             d.status = 'insufficient'
         else:
@@ -242,12 +256,16 @@ class Tracker:
         for i, d in enumerate(dets):
             if d.cls in OFF_PLANE:
                 continue
-            b = sum(d.span) / 2
             for k, tr in enumerate(self.tracks):
-                if self._group(d.cls) == self._group(tr.cls) and abs(b - tr.bearing) <= TRACK_GATE_RAD:
-                    cand.append((abs(b - tr.bearing), i, k))
+                if self._group(d.cls) != self._group(tr.cls):
+                    continue
+                inter = min(d.span[1], tr.span[1]) - max(d.span[0], tr.span[0])
+                iou = max(0.0, inter) / (max(d.span[1], tr.span[1]) - min(d.span[0], tr.span[0]))
+                dc = abs(sum(d.span) - sum(tr.span)) / 2
+                if iou >= TRACK_IOU_MIN or dc <= TRACK_GATE_RAD:
+                    cand.append((-iou, dc, i, k))
         used_d, used_t = set(), set()
-        for _, i, k in sorted(cand):
+        for _, _, i, k in sorted(cand):
             if i not in used_d and k not in used_t:
                 used_d.add(i)
                 used_t.add(k)
@@ -257,7 +275,7 @@ class Tracker:
                 tr.misses += 1
         for d in dets:
             if d.cls not in OFF_PLANE and d.track is None:
-                d.track = Track(self.next_id, d.cls, sum(d.span) / 2)
+                d.track = Track(self.next_id, d.cls, d.span)
                 self.tracks.append(d.track)
                 self.next_id += 1
                 self.created += 1
@@ -267,7 +285,7 @@ class Tracker:
             tr = d.track
             if tr is None:
                 continue
-            tr.bearing, tr.cls, tr.misses = sum(d.span) / 2, d.cls, 0
+            tr.span, tr.cls, tr.misses = d.span, d.cls, 0
             if d.range_m is None:
                 continue
             z = d.range_m

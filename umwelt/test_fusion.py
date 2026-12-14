@@ -63,7 +63,7 @@ def test_two_plausible_clusters_need_a_track_to_decide():
     for c in cs:
         c.owner = None
     d = det(-2.2, 2.2)
-    d.track = Track(1, 0, 0.0, range=4.9, rate=0.0, t_range=0.0)
+    d.track = Track(1, 0, d.span, range=4.9, rate=0.0, t_range=0.0)
     associate([d], cs, 0.1)
     assert d.status == 'ok' and d.range_m == 5.0
 
@@ -138,3 +138,21 @@ def test_tracks_drop_after_max_misses_and_never_match_across_groups():
         tr.match([])
         tr.update([], 0.0)
     assert tr.tracks == []
+
+
+def test_a_box_inside_a_long_cluster_ranges_its_own_segment():
+    # parked cars bumper to bumper at one distance: one cluster, one box per car
+    cs = cluster_sector(beams(-10, 10, 8.0))
+    a, b = det(-8, -1, cls=2, x1=100), det(1, 8, cls=2, x1=300)
+    associate([a, b], cs, 0.0)
+    assert a.status == b.status == 'ok' and a.range_m == b.range_m == 8.0
+    assert 40 <= a.cluster.n <= 44 and a.cluster.parent is cs[0] and cs[0].owner is not None
+
+
+def test_a_wide_close_object_keeps_its_track_when_its_centre_wanders():
+    tr = Tracker()
+    first = det(-6, 30)
+    tr.match([first])
+    second = det(2, 36)                         # centre moved 7 deg, spans still overlap 78 %
+    tr.match([second])
+    assert second.track is first.track and tr.created == 1
