@@ -224,8 +224,12 @@ def pairs(log_dir, half_fov_deg=lidar.HALF_FOV_DEG, limit_ns=SKEW_LIMIT_NS):
     recv = [r[1] for r in rows]
     kern = [r[2] for r in rows]
     mids = [(s.t_start_ns + s.t_end_ns) // 2 for s in lidar.replay_sectors(log_dir, half_fov_deg)]
+    n_all = len(mids)
+    # The LiDAR runs before the first kept frame (stream start + flush) and may
+    # outlast the last one: those sectors have no frame to pair with.
+    mids = [m for m in mids if recv and kern[0] <= m <= recv[-1]]
     pct = lidar.pct
-    out = {'sectors': len(mids), 'frames': len(rows),
+    out = {'sectors': len(mids), 'sectors_outside_camera_span': n_all - len(mids), 'frames': len(rows),
            'fps': (len(kern) - 1) / ((kern[-1] - kern[0]) / 1e9) if len(kern) > 1 else float('nan'),
            'seq_gap_frames': sum(b[3] - a[3] - 1 for a, b in zip(rows, rows[1:])),
            'receipt_minus_kernel_ms_p50_p95_max': [

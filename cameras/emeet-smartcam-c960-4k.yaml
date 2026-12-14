@@ -65,6 +65,25 @@ measured_pc:  # measured (live stream through DirectShow sample grabber, 2026-09
   usb_path: AMD xHCI (1022:15c3), behind hub USB(1) port 3; Windows does not expose link speed
   vendor_usb_claim: 4K over USB 2.0 and 3.0 alike (product page, unverified)
 
+measured_jetson:  # measured (Orin Nano, JetPack 6.2.2, onboard USB 2.0 hub port 1-2.3, 2026-12-13)
+  enumerated_speed: high-speed 480M   # UVC 1.10; formats/sizes identical to the Windows enumeration
+  stable_path: /dev/v4l/by-id/usb-EMEET_EMEET_SmartCam_C960_4K_0738859b941205046c08801200000000000000015EMEET_SmartCam_C960_4K-video-index0
+  yuyv_streams: no                    # 640x480 YUYV: STREAMON succeeds, zero frames. OpenCV's default open lands here
+  mjpg_640x360_full_fov: yes          # vs 1920x1080 scaled: mean abs diff 3.7/255 (no crop)
+  stream_start: >-
+    Intermittent: ~1 start in 2-3 delivers no frame and logs nothing, with
+    OpenCV, ffmpeg and v4l2-ctl alike; unchanged with the LiDAR unplugged, with
+    the device held out of autosuspend, and at 1280x720. A running stream is
+    stable (1200 frames / 60.3 s, no gaps). umwelt/camera.py retries the start.
+  fps_auto_exposure_dim_room: 15-21   # aperture-priority AE lengthens exposure indoors at night
+  controls:                           # UVC, via v4l2-ctl -c; reset on replug/reboot
+    zoom_absolute: [100, 190]         # 100 = widest; changes intrinsics, keep at 100
+    focus_absolute: [500, 900]        # 500 = far end: sharpest on a ~4 m target, blurred from 600 on
+    focus_automatic_continuous: lockable  # 0 + focus_absolute=500 for Part 2.1 and driving
+    auto_exposure: [1 manual, 3 aperture priority]
+    white_balance_automatic: lockable # white_balance_temperature 2300-6500
+    power_line_frequency: [0 off, 1 50 Hz, 2 60 Hz]   # default 1
+
 notes_for_umwelt:
   - "16:9 modes run 640x360 .. 3840x2160; no native 640x384 — capture a 16:9 mode and letterbox to the 384x640 detector input (Part 3)."
   - "MJPG at everything above 640x480 (YUY2 only 640x480/640x360) — budget MJPG decode on the Jetson if capturing >VGA."
