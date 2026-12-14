@@ -147,7 +147,7 @@ silent → hard stop, and it is the most reliable component in the stack.
 | Compute | Jetson Orin Nano 8GB Super (P3767-0005), JetPack 6.2.2 / L4T R36.5.2, TensorRT 10.3.0.30, CUDA 12.6 — verified 2026-09-10 |
 | Power mode | MAXN_SUPER, locked at boot by `jetson_clocks.service` (verified active). **Verify, never set** — `nvpmodel -q`, `systemctl is-active jetson_clocks.service`; the boot service owns clocks and fan |
 | LiDAR | LDROBOT STL-27L — 25 m, 10 Hz, 0.167°, 921600 baud, UART. Attached 2026-12-13 via CP2102 (`10c4:ea60`) at `/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0`; 0° (the arrow on the housing) is the rig's forward |
-| Camera | USB UVC webcam — **none attached to the Jetson** (no `/dev/video*` on 2026-09-10; the Cosmos demo used the PC's webcam). Model-agnostic by design: each physical camera is described by a profile in [`cameras/`](cameras/) (schema + regeneration tools there); a profile existing is not a selection. `[HUMAN]` prerequisite for Part 2: attach one and enumerate it on-target |
+| Camera | EMEET SmartCam C960 4K (UVC), attached 2026-12-13 on the onboard USB2 hub, mounted on top of the LiDAR, about 8° left of its arrow; profile and measured facts in [`cameras/emeet-smartcam-c960-4k.yaml`](cameras/emeet-smartcam-c960-4k.yaml). Model-agnostic by design: each physical camera is described by a profile in [`cameras/`](cameras/) (schema + regeneration tools there); a profile existing is not a selection. `[HUMAN]` prerequisite for Part 2: attach one and enumerate it on-target |
 | Storage | NVMe: rootfs on p1, data on `/ssd` (578 GB free). Everything this plan produces lives under `/ssd/umwelt/` — the `/ssd/int8/` convention |
 
 **No IMU. No OBD-II. No wheel odometry.** Two sensors only. This is a
@@ -1288,7 +1288,7 @@ and still passes.
 ```
 [x] 0. Machine state + vLLM envelope measured       ← 2026-09-10, Part 0
 [x] 1. UART parse + raw chunk logging + polar plot   ← 2026-12-13, Part 1 (umwelt/lidar.py)
-[ ] 2. Temporal pairing + intrinsics + yaw_offset (pole trick)
+[x] 2. Temporal pairing + intrinsics + yaw_offset (pole trick) ← 2026-12-13, Part 2 (umwelt/camera.py, umwelt/calib.py)
 [ ] 3. yolo11n engine @ 384,640 + runtime parity gate
 [ ] 3.5 Co-residency screen (vLLM@0.58 + bare-TRT, 10 min) ← kill it cheaply here
 [ ] 4. cluster → associate → range → track → closing time ← core result
@@ -1316,14 +1316,15 @@ lands.
 [x] Part 0: image prompt_tokens (50176 px)  80–83 incl. question + template → ~50 image tokens (2026-09-10)
 [x] Part 0: VLM latency                     ~5.8 s / ~105 tokens (~19 tok/s), +~5 s first-request warm-up (2026-09-10)
 [x] Part 0: adapter chip (lsusb)            CP2102 10c4:ea60, cp210x driver (2026-12-13)
-[ ] Part 0: camera model, fx                ___       (none attached 2026-09-10)
+[x] Part 0: camera model, fx                EMEET SmartCam C960 4K, MJPG 640×360 (full FOV); fx 562.03 px, hfov 59.3° (2026-12-13)
 [x] Part 1: sector trigger rate            9.95 Hz  (= rotor 3581 °/s ÷ 360; 597 sectors/60 s, 0 empty; person moving in FOV) (2026-12-13)
 [x] Part 1: sector interval p95/p99/max    101.07 / 101.11 / 101.71 ms (p50 100.79) (2026-12-13)
 [x] Part 1: CRC failure rate               0 %      (0 / 107989; 14 B discarded at startup; packet Δt 0.556 ms; 0 writer drops) (2026-12-13)
 [x] Part 1: scan direction verified        pass     (room photo vs polar plot: near right wall, person on the left, doorway right of centre) (2026-12-13)
-[ ] Part 2: fx, cx, YAW_OFFSET             ___
-[ ] Part 2: projection residual med/p95    ___ / ___ px (tolerance ___)
-[ ] Part 2: pairing skew median/p95        ___ / ___ ms
+[x] Part 2: fx, cx, YAW_OFFSET             562.03 / 305.28 px / +7.86° (sign gate slope +0.98; RMS 0.139 px, 52 views, 37/48 cells) (2026-12-13)
+[x] Part 2: projection residual med/p95    see notes (tolerance p95 ≤ 1.0° ≈ 10 px, declared first). Automatic edge score 4.95 / 21.3 px FAIL;
+                                           owner accepted the visual check 2026-12-13 (LiDAR edges on object sides in all 6 independent spots)
+[x] Part 2: pairing skew median/p95        16.6 / 31.0 ms (max 34.0; limit 50; 0 unsynchronized of 295; 15 fps, 0 gaps) (2026-12-13)
 [ ] Part 3: engine built via trtexec       yes / no  (must be yes)
 [ ] Part 3: GPU compute latency            ___ ms    (expect ~3)
 [ ] Part 3: end-to-end latency             ___ ms
@@ -1342,7 +1343,7 @@ lands.
 [ ] Part 7: swap activity observed         yes / no
 [ ] Part 7: VERDICT — co-resident on 8 GB  yes / no
 [ ] Part 8: viewer overhead (RSS + per-sweep cost) ___ MB / ___ ms
-[ ] Any deviation from Settled decisions   none through Part 1 (Part 1 implementation notes below)
+[ ] Any deviation from Settled decisions   none through Part 2 (implementation notes below)
 ```
 
 Part 1 implementation notes (2026-12-13; recording
@@ -1360,6 +1361,48 @@ Part 1 implementation notes (2026-12-13; recording
   597). The empty-sector path is covered by `umwelt/test_lidar.py` only.
 - A return at ~4 cm, bearing ~−110° (rear right), appears in every revolution:
   something touches the housing (cable or mount).
+
+Part 2 implementation notes (2026-12-13; calibration files
+`/ssd/umwelt/rig/intrinsics.json`, `/ssd/umwelt/rig/extrinsic.json`):
+
+- **Capture is raw V4L2** (`umwelt/camera.py`: ioctls + mmap, stdlib only),
+  not OpenCV: OpenCV opens YUYV, which never delivers a frame here, and every
+  tool (OpenCV, ffmpeg, v4l2-ctl) hit a ~50 % first-frame stall at stream
+  start. The capture retries the start (2 s first-frame timeout, up to 8
+  tries) and discards 5 frames after each start. Kernel timestamps are
+  monotonic and logged beside host receipt time (receipt − kernel ≈ 4.0 ms).
+- **Exposure cannot be locked** on this camera (manual auto_exposure is
+  accepted but not honoured); AE frame rate runs 15–21 fps. Focus is locked
+  at `focus_absolute=500` (far end), zoom 100: these reset on replug/reboot.
+  Anti-flicker is set to 50 Hz — the owner has not confirmed the mains
+  frequency.
+- **Intrinsics** from a checkerboard shown on the laptop screen (no printer;
+  19.33 mm squares), two recordings merged; `k3` fixed at 0 (k2 and k3
+  cancelled each other); `cx` moved 305–327 px between solutions — the yaw
+  fit absorbs it.
+- **Yaw fit used a bottle on a stand**, not a pole: placements found by
+  background subtraction in both sensors (LiDAR cluster median bearing vs the
+  image's topmost changed blob), one 8 s recording per spot. 8 spots,
+  +29°..−18°, 0.88–2.78 m: fit-half yaw 7.57°, withheld half |residual|
+  median/max 0.70 / 0.96°; final yaw from all 8, leave-one-out median/max
+  0.36 / 0.80°. A lateral offset fits at 1.3 cm and does not improve the
+  leave-one-out residuals: **no lateral term**.
+- **§2.3, recorded as measured.** Tolerance declared before measuring (above).
+  (a) Fresh 20 s scene, LiDAR depth edges vs image edges: p95 0.23° — but
+  every edge was the same door frame at ~1.4 m. (b) The same matcher over the
+  yaw-spot recordings: p95 3.0° FAIL — it locked onto wardrobe wood grain and
+  stand edges. (c) Independent redo, 6 high-contrast spots (white bottle on the
+  dark wardrobe, dark book on the light door), scored with the fixed yaw
+  7.86°, both side edges: 12 edges, median 0.51°, p95 2.18°, max 2.26° FAIL;
+  10 of 12 within 0.95°. The two misses are where the overlay shows the
+  image-side edge finder off the object (inside the bottle at spot 1, off the
+  book at spot 4) while the LiDAR edges sit on the object's sides. **Owner
+  decision 2026-12-13: accept the visual check.** The automatic §2.3 score is
+  not a pass; a gradient-based image edge finder would make it one honestly.
+  Overlays: `/ssd/umwelt/rec/20261213-verify20/verify*/`,
+  `/ssd/umwelt/rec/20261213-edgespots/edge_check.json`.
+- Open for the owner: camera-to-LiDAR vertical gap (not needed for bearing),
+  mains frequency.
 
 State plainly which `[HUMAN]` steps remain outstanding. Do not report the build
 complete while Part 2 calibration is unverified — every downstream number
