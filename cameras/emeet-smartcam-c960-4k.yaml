@@ -1,0 +1,72 @@
+# Camera profile: EMEET SmartCam C960 4K
+# Profiled 2026-09-10 on the operator's PC (Windows, PnP + DirectShow + live
+# capture test). Schema and rules: README.md in this directory.
+# Re-enumerate on the Jetson with v4l2-ctl before first use (README rule 3).
+
+schema_version: 1
+
+identity:  # enumerated (Windows PnP, 2026-09-10)
+  dshow_name: "EMEET SmartCam C960 4K"   # device string DirectShow/OpenCV see
+  vendor: EMEET
+  model: SmartCam C960 4K
+  usb:
+    vid: "328f"
+    pid: "0093"
+    # full instance-id serial (case as reported; feeds /dev/v4l2/by-id on Linux)
+    serial: "0738859b941205046c08801200000000000000015EMEET_SmartCam_C960_4K"
+    composite_interfaces: {video: MI_00, hid: MI_02, audio: MI_03}  # HID = EMEETLINK config channel
+    connector: USB-A, captive cable 1.5 m
+    uvc_version: "1.0~1.5"               # vendor page
+  windows_driver: inbox usbvideo (generic UVC — no vendor driver needed)
+
+optics:  # vendor (emeet.com/products/webcam-c960-4k, read 2026-09-10 via docling)
+  fov_deg: 73
+  fov_axis: unspecified          # vendor page does not say; diagonal is the webcam norm.
+                                 # Placeholder only — Part 2 fx replaces this number.
+  sensor: Sony (model unspecified)
+  focus:
+    type: autofocus
+    tech: PDAF with TOF ranging (vendor FAQ)
+    lockable: unknown            # on target: v4l2-ctl -c focus_auto / --list-ctrls
+    hazard: >-
+      AF hunting changes the effective intrinsics. Lock or fix focus before
+      Part 2.1 calibration and re-verify after mounting; intrinsics are valid
+      per focus state.
+
+exposure:  # vendor page
+  mode: automatic (exposure, white balance, BLC)
+  manual_overridable: unknown    # on target: v4l2-ctl -l (exposure_auto, white_balance_temperature)
+  power_line_frequency: [50, 60] # anti-flicker; settable via EMEETLINK (Windows) / UVC control (Linux)
+
+capture:  # enumerated (DirectShow IAMStreamConfig, 26 caps; raw dump: raw/*.dshow.json)
+  max_fps: 30                    # every advertised mode is 30; Windows exposes no slower interval
+  pixel_formats:                 # fourcc -> [width, height]; all @30fps
+    MJPG:                        # V4L2 name: MJPG
+      - [3840, 2160]
+      - [2560, 1440]
+      - [1920, 1080]
+      - [1280, 960]
+      - [1280, 720]
+      - [1024, 576]
+      - [960, 720]
+      - [960, 540]
+      - [800, 600]
+      - [640, 480]
+      - [640, 360]
+    YUY2:                        # V4L2 name: YUYV — uncompressed only at the two small modes
+      - [640, 480]
+      - [640, 360]
+  audio: 2 omni-directional mics (unused by umwelt)
+
+measured_pc:  # measured (live stream through DirectShow sample grabber, 2026-09-10)
+  streaming_4k_mjpg: ok          # 3840x2160 RGB frames delivered
+  achieved_fps_4k_rgb: 22.2      # bound by CPU-side MJPG->RGB conversion of 4K frames,
+                                 # NOT a camera/link limit (advertised 30) — do not quote as capability
+  usb_path: AMD xHCI (1022:15c3), behind hub USB(1) port 3; Windows does not expose link speed
+  vendor_usb_claim: 4K over USB 2.0 and 3.0 alike (product page, unverified)
+
+notes_for_umwelt:
+  - "16:9 modes run 640x360 .. 3840x2160; no native 640x384 — capture a 16:9 mode and letterbox to the 384x640 detector input (Part 3)."
+  - "MJPG at everything above 640x480 (YUY2 only 640x480/640x360) — budget MJPG decode on the Jetson if capturing >VGA."
+  - "73 deg vendor FOV ~= the plan's 70-deg-webcam column (~420 LiDAR-to-column matches across the FOV, Part 5) — placeholder until fx is calibrated."
+  - "Autofocus present: resolve focus lock (UVC control or a fixed-focus camera) before Part 2.1."

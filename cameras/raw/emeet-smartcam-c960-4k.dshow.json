@@ -1,0 +1,328 @@
+{
+ "device": "EMEET SmartCam C960 4K",
+ "current_format": {
+  "subtype": "MJPG",
+  "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+  "width": 3840,
+  "height": 2160,
+  "fps": 30.0,
+  "bit_rate": 1677000704
+ },
+ "n_caps": 26,
+ "modes": [
+  {
+   "subtype": "MJPG",
+   "width": 3840,
+   "height": 2160,
+   "fps": 30.0
+  },
+  {
+   "subtype": "MJPG",
+   "width": 2560,
+   "height": 1440,
+   "fps": 30.0
+  },
+  {
+   "subtype": "MJPG",
+   "width": 1920,
+   "height": 1080,
+   "fps": 30.0
+  },
+  {
+   "subtype": "MJPG",
+   "width": 1280,
+   "height": 960,
+   "fps": 30.0
+  },
+  {
+   "subtype": "MJPG",
+   "width": 1280,
+   "height": 720,
+   "fps": 30.0
+  },
+  {
+   "subtype": "MJPG",
+   "width": 1024,
+   "height": 576,
+   "fps": 30.0
+  },
+  {
+   "subtype": "MJPG",
+   "width": 960,
+   "height": 720,
+   "fps": 30.0
+  },
+  {
+   "subtype": "MJPG",
+   "width": 960,
+   "height": 540,
+   "fps": 30.0
+  },
+  {
+   "subtype": "MJPG",
+   "width": 800,
+   "height": 600,
+   "fps": 30.0
+  },
+  {
+   "subtype": "MJPG",
+   "width": 640,
+   "height": 480,
+   "fps": 30.0
+  },
+  {
+   "subtype": "MJPG",
+   "width": 640,
+   "height": 360,
+   "fps": 30.0
+  },
+  {
+   "subtype": "YUY2",
+   "width": 640,
+   "height": 480,
+   "fps": 30.0
+  },
+  {
+   "subtype": "YUY2",
+   "width": 640,
+   "height": 360,
+   "fps": 30.0
+  }
+ ],
+ "caps": [
+  {
+   "subtype": "MJPG",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 3840,
+   "height": 2160,
+   "fps": 30.0,
+   "bit_rate": 1677000704,
+   "index": 0
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 3840,
+   "height": 2160,
+   "fps": 30.0,
+   "bit_rate": 1677000704,
+   "index": 1
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 2560,
+   "height": 1440,
+   "fps": 30.0,
+   "bit_rate": 2654208000,
+   "index": 2
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 2560,
+   "height": 1440,
+   "fps": 30.0,
+   "bit_rate": 2654208000,
+   "index": 3
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 1920,
+   "height": 1080,
+   "fps": 30.0,
+   "bit_rate": 1492992000,
+   "index": 4
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 1920,
+   "height": 1080,
+   "fps": 30.0,
+   "bit_rate": 1492992000,
+   "index": 5
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 1280,
+   "height": 960,
+   "fps": 30.0,
+   "bit_rate": 884736000,
+   "index": 6
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 1280,
+   "height": 960,
+   "fps": 30.0,
+   "bit_rate": 884736000,
+   "index": 7
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 1280,
+   "height": 720,
+   "fps": 30.0,
+   "bit_rate": 663552000,
+   "index": 8
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 1280,
+   "height": 720,
+   "fps": 30.0,
+   "bit_rate": 663552000,
+   "index": 9
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 1024,
+   "height": 576,
+   "fps": 30.0,
+   "bit_rate": 424673280,
+   "index": 10
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 1024,
+   "height": 576,
+   "fps": 30.0,
+   "bit_rate": 424673280,
+   "index": 11
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 960,
+   "height": 720,
+   "fps": 30.0,
+   "bit_rate": 497664000,
+   "index": 12
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 960,
+   "height": 720,
+   "fps": 30.0,
+   "bit_rate": 497664000,
+   "index": 13
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 960,
+   "height": 540,
+   "fps": 30.0,
+   "bit_rate": 373248000,
+   "index": 14
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 960,
+   "height": 540,
+   "fps": 30.0,
+   "bit_rate": 373248000,
+   "index": 15
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 800,
+   "height": 600,
+   "fps": 30.0,
+   "bit_rate": 345600000,
+   "index": 16
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 800,
+   "height": 600,
+   "fps": 30.0,
+   "bit_rate": 345600000,
+   "index": 17
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 640,
+   "height": 480,
+   "fps": 30.0,
+   "bit_rate": 221184000,
+   "index": 18
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 640,
+   "height": 480,
+   "fps": 30.0,
+   "bit_rate": 221184000,
+   "index": 19
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 640,
+   "height": 360,
+   "fps": 30.0,
+   "bit_rate": 165888000,
+   "index": 20
+  },
+  {
+   "subtype": "MJPG",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 640,
+   "height": 360,
+   "fps": 30.0,
+   "bit_rate": 165888000,
+   "index": 21
+  },
+  {
+   "subtype": "YUY2",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 640,
+   "height": 480,
+   "fps": 30.0,
+   "bit_rate": 147456000,
+   "index": 22
+  },
+  {
+   "subtype": "YUY2",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 640,
+   "height": 480,
+   "fps": 30.0,
+   "bit_rate": 147456000,
+   "index": 23
+  },
+  {
+   "subtype": "YUY2",
+   "formattype": "05589f80-c356-11ce-bf01-00aa0055595a",
+   "width": 640,
+   "height": 360,
+   "fps": 30.0,
+   "bit_rate": 110592000,
+   "index": 24
+  },
+  {
+   "subtype": "YUY2",
+   "formattype": "f72a76a0-eb0a-11d0-ace4-0000c0cc16ba",
+   "width": 640,
+   "height": 360,
+   "fps": 30.0,
+   "bit_rate": 110592000,
+   "index": 25
+  }
+ ]
+}

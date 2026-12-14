@@ -1,0 +1,26 @@
+# Machine identity: real IPs/MACs/UUIDs stay out of the repo
+# (template: agent/inventory.example.md)
+agent/inventory.sh
+agent/inventory.md
+
+# Hardware-doc corpus: fetched and converted on demand (agent/hw-docs/fetch.sh),
+# never committed (NVIDIA redistribution terms; the committed map is INDEX.md)
+agent/hw-docs/pdf/
+agent/hw-docs/md/
+agent/hw-docs/eval/results/**/raw/
+
+# Cosmos serving env: the real file lives on the Jetson (~/.cosmos-env)
+agent/cosmos-env
+.cosmos-env
+
+# Python bytecode
+__pycache__/
+
+# Local agent-tool config and wiring
+.claude/
+/graft/
+/.mcp.json
+
+# Routing (AGENTS.md) and the Jetson rulebook (agent/AGENTS.md) belong to this
+# repo: re-include them over the global ignore in ~/.config/git/ignore
+!AGENTS.md

@@ -1,0 +1,38 @@
+# AGENTS.md — Umwelt
+
+Umwelt is a road-scene logger on a Jetson Orin Nano 8GB: STL-27L planar
+LiDAR over raw UART, a USB camera, yolo11n on bare TensorRT, and
+Cosmos-Reason2-2B as an async annotator. [`umwelt.md`](umwelt.md) is the
+spec and the build order.
+
+## Routes
+
+- **Touching the Jetson, the `agent/` kit, or hardware** → read
+  [`agent/AGENTS.md`](agent/AGENTS.md) first and follow it: the safety
+  rulebook (allowed / ask-first / forbidden, discovery, sudo scope) and the
+  kit's reading order.
+- **Building** → `umwelt.md`: its AGENT EXECUTION PROTOCOL before any
+  command, then its Build order. Settled decisions hold.
+- **VLM alternatives** → [`vlm-candidates-2026-09.md`](vlm-candidates-2026-09.md),
+  addenda bottom-up.
+- **Camera attach or capture format** → [`cameras/README.md`](cameras/README.md).
+- **PDFs** → convert with Docling (`docling <file> --to md`), then read the
+  markdown.
+
+## Borrowed from learnJetson
+
+`agent/`, `docs/` and `src/` are copies of the learnJetson repo taken
+2026-12-13, at the same paths so the plan's and the kit's relative links
+resolve; its README is `docs/learnjetson-readme.md`. Edits here stay here.
+`src/` is reference code: read `src/detection_server.py` for the SOURCE and
+single-inference-owner conventions the plan cites, and write Umwelt code in
+new files.
+
+## Standing facts
+
+- Machine facts in the plan date from 2026-09-10: re-verify the box
+  read-only, per the rulebook, before building on them.
+- Machine identity (IPs, MAC) belongs only in the gitignored
+  `agent/inventory.md` and `agent/inventory.sh`.
+- Open, for the owner, before Part 1 code: where Umwelt code lives, and
+  how it reaches the Jetson (clone there, or `scp`).
