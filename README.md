@@ -49,6 +49,12 @@ Early hardware phase, building in the plan's order:
   detector ran together for 10 minutes on the 8 GB board, with 198 MB of
   memory left at the tightest point.
 
+## The rig
+
+Camera stacked above the LiDAR, the Jetson beside them on the desk.
+
+![The rig](results/rig.jpg)
+
 ## Results
 
 **Part 1 — one LiDAR sweep, seen from above.** Range rings every metre; the
