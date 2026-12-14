@@ -53,8 +53,8 @@ VRU = {0, 1, 3}                     # person, bicycle, motorcycle: one group, ri
 # LiDAR clusters. Intrinsics stay the Part 2 ones.
 SELFCAL_GRID = np.radians(np.arange(-45.0, 45.01, 0.1))
 SELFCAL_HALF_FOV_DEG = 60.0         # replay sector wider than the camera at any yaw on the grid
-SELFCAL_MIN_BOXES = 30
-SELFCAL_MAX_RUNNER = 0.8            # best peak > 2° away must score below 80 % of the best: else refuse
+SELFCAL_PAIR_IOU = 0.3             # a box and a cluster this aligned at the coarse yaw are one object
+SELFCAL_MIN_PAIRS = 200             # ~30-60 s of someone walking in view; 63 pairs once gave -30 deg
 
 
 @dataclass
@@ -357,36 +357,41 @@ def _record(rec, t, skew_ns, lat, dets, clusters):
             'lat_ms': lat, 'clusters': len(clusters), 'dets': out, 'unmatched': un}
 
 
+def _span_iou(lo, hi, c, y):
+    """Bearing-span IoU of box (lo, hi) shifted by yaw y (scalar or column) against clusters c (m, 2)."""
+    l, h = lo + y, hi + y
+    inter = np.clip(np.minimum(h, c[:, 1]) - np.maximum(l, c[:, 0]), 0, None)
+    return inter / ((h - l) + (c[:, 1] - c[:, 0]) - inter)
+
+
 def fit_yaw(samples, grid=SELFCAL_GRID):
-    """samples: [(box spans at yaw 0, cluster spans)], spans (lo, hi) in radians. A box's span at
-    yaw y is its yaw-0 span + y, so score every y at once: mean over boxes of the best bearing-span
-    IoU with any cluster. Returns (yaw, score, runner_up, boxes, curve) or None."""
-    best = []
-    for spans, cl in samples:
-        if not cl:
-            continue
-        c = np.array(cl)
-        for lo, hi in spans:
-            l, h = lo + grid[:, None], hi + grid[:, None]
-            inter = np.clip(np.minimum(h, c[:, 1]) - np.maximum(l, c[:, 0]), 0, None)
-            best.append((inter / ((h - l) + (c[:, 1] - c[:, 0]) - inter)).max(1))
-    if not best:
+    """samples: [(box spans at yaw 0, cluster spans)], spans (lo, hi) in radians. A box's span at yaw y
+    is its yaw-0 span + y. Coarse: every y on the grid at once, mean best span IoU per box; the
+    peak is broad (close boxes span 40 deg), so take the middle of its plateau. Fine: pair each box
+    with its best cluster at that yaw (IoU >= SELFCAL_PAIR_IOU) and take the median centre offset,
+    three times. Returns (yaw, pairs, (q25, q75) of the offsets) or None."""
+    boxes = [(lo, hi, np.array(cl)) for spans, cl in samples if cl for lo, hi in spans]
+    if not boxes:
         return None
-    curve = np.mean(best, 0)
-    i = int(curve.argmax())          # a cluster narrower than its box scores flat while inside it:
-    lo = hi = i                      # take the middle of the top plateau, not its first edge
+    curve = np.mean([_span_iou(lo, hi, c, grid[:, None]).max(1) for lo, hi, c in boxes], 0)
+    i = int(curve.argmax())
+    lo = hi = i
     while lo > 0 and curve[lo - 1] >= 0.99 * curve[i]:
         lo -= 1
     while hi < len(curve) - 1 and curve[hi + 1] >= 0.99 * curve[i]:
         hi += 1
-    i = (lo + hi) // 2
-    while lo > 0 and curve[lo - 1] <= curve[lo]:            # the peak's lobe: down to the valleys
-        lo -= 1
-    while hi < len(curve) - 1 and curve[hi + 1] <= curve[hi]:
-        hi += 1
-    other = np.concatenate([curve[:lo], curve[hi + 1:]])
-    runner = float(other.max()) if len(other) else 0.0       # best separate peak, not the shoulder
-    return float(grid[i]), float(curve[i]), runner, len(best), curve
+    y = float(grid[(lo + hi) // 2])
+    for _ in range(3):
+        off = []
+        for blo, bhi, c in boxes:
+            iou = _span_iou(blo, bhi, c, y)
+            k = int(iou.argmax())
+            if iou[k] >= SELFCAL_PAIR_IOU:
+                off.append((c[k, 0] + c[k, 1]) / 2 - (blo + bhi) / 2)
+        if not off:
+            return None
+        y = float(np.median(off))
+    return y, len(off), tuple(float(q) for q in np.percentile(off, [25, 75]))
 
 
 def selfcal_samples(recs, rig_dir=RIG_DIR, engine=ENGINE):
@@ -421,15 +426,15 @@ def selfcal(recs, out_dir, rig_dir=RIG_DIR, engine=ENGINE):
     fit = fit_yaw(samples)
     if fit is None:
         raise SystemExit('selfcal: no on-plane boxes with LiDAR clusters')
-    yaw, score, runner, n, _ = fit
-    report = {'yaw_offset_deg': round(math.degrees(yaw), 2), 'score': round(score, 3),
-              'runner_up_score': round(runner, 3), 'boxes': n, 'sweeps': len(samples),
+    yaw, n, (q1, q3) = fit
+    report = {'yaw_offset_deg': round(math.degrees(yaw), 2), 'pairs': n,
+              'offset_iqr_deg': [round(math.degrees(q1), 2), round(math.degrees(q3), 2)], 'sweeps': len(samples),
               'previous_yaw_deg': round(json.load(open(os.path.join(rig_dir, 'extrinsic.json')))['yaw_offset_deg'], 2),
-              'recs': [os.path.abspath(r) for r in recs], 'method': 'selfcal: box vs foreground-cluster span IoU grid search'}
+              'recs': [os.path.abspath(r) for r in recs], 'method': 'selfcal: median box/foreground-cluster centre offset'}
     print(json.dumps(report))
-    if n < SELFCAL_MIN_BOXES or runner >= SELFCAL_MAX_RUNNER * score:
-        raise SystemExit(f'selfcal: REFUSED (boxes {n} < {SELFCAL_MIN_BOXES} or runner-up peak '
-                         f'{runner:.3f} >= {SELFCAL_MAX_RUNNER} x best {score:.3f}); nothing written')
+    if n < SELFCAL_MIN_PAIRS:
+        raise SystemExit(f'selfcal: REFUSED ({n} box/cluster pairs < {SELFCAL_MIN_PAIRS}: '
+                         'walk in front of the rig for longer); nothing written')
     os.makedirs(out_dir, exist_ok=True)
     shutil.copy(os.path.join(rig_dir, 'intrinsics.json'), out_dir)
     json.dump(report, open(os.path.join(out_dir, 'extrinsic.json'), 'w'), indent=1)

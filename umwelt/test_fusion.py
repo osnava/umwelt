@@ -167,5 +167,5 @@ def test_fit_yaw_recovers_offset_against_a_wall():
         spans = [(r(lo - 12 + k), r(hi - 12 + k)) for lo, hi in people]
         clusters = [(r(lo + k + 1), r(hi + k - 1)) for lo, hi in people] + [(r(-40), r(40))]
         samples.append((spans, clusters))
-    yaw, score, runner, n, _ = fusion.fit_yaw(samples * 20)
-    assert abs(math.degrees(yaw) - 12) < 0.15 and n == 120 and runner < 0.8 * score
+    yaw, pairs, _ = fusion.fit_yaw(samples * 20)
+    assert abs(math.degrees(yaw) - 12) < 0.05 and pairs == 120
