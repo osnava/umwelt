@@ -190,18 +190,21 @@ class RawWriter(threading.Thread):
         self.f = open(path, 'wb')
         self.drops = self.dropped_bytes = 0
 
-    def put(self, t_ns, chunk):
+    def put(self, *item):          # last field is the payload
         try:
-            self.q.put_nowait((t_ns, chunk))
+            self.q.put_nowait(item)
         except queue.Full:
             self.drops += 1
-            self.dropped_bytes += len(chunk)
+            self.dropped_bytes += len(item[-1])
 
     def run(self):
         while (item := self.q.get()) is not None:
-            self.f.write(REC.pack(item[0], len(item[1])))
-            self.f.write(item[1])
+            self.write(*item)
         self.f.close()
+
+    def write(self, t_ns, chunk):
+        self.f.write(REC.pack(t_ns, len(chunk)))
+        self.f.write(chunk)
 
     def close(self):
         self.q.put(None)
@@ -217,6 +220,17 @@ def iter_raw(path):
             if len(chunk) < n:
                 return
             yield t, chunk
+
+
+def replay_sectors(log_dir, half_fov_deg=HALF_FOV_DEG):
+    """Sectors from a recorded lidar_raw.bin, through the live framer and trigger."""
+    framer, slot = Framer(), PendingSlot()
+    trig = SectorTrigger(slot, half_fov_deg)
+    for t, chunk in iter_raw(os.path.join(log_dir, 'lidar_raw.bin')):
+        for pkt, resync in framer.feed(chunk):
+            trig.feed(pkt, t, resync)
+            if s := slot.take():
+                yield s
 
 
 def capture(port, out_dir, seconds):
