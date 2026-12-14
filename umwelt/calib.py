@@ -157,7 +157,14 @@ def placements(bg, log_dir, max_width_deg=10.0, min_sectors=30, still_deg=0.5):
             close()
             seg = [c] if c[2] is not None else []
     close()
-    return out
+    merged = []                     # one spot interrupted by the operator = one placement
+    for p in out:
+        q = merged[-1] if merged else None
+        if q and abs(math.degrees(p[2] - q[2])) <= still_deg and abs(p[3] - q[3]) <= 0.05:
+            merged[-1] = (q[0], p[1], q[2], q[3])
+        else:
+            merged.append(p)
+    return merged
 
 
 def _object_column(bg_img, img, thresh=30, top_frac=0.2):
@@ -185,12 +192,18 @@ def yaw(intr_path, bg_run, run):
     K = np.array([[intr['fx'], 0, intr['cx']], [0, intr['fy'], intr['cy']], [0, 0, 1]])
     dist = np.array(intr['dist_k1_k2_p1_p2_k3'])
     bg = _background(bg_run)
-    bg_img = _median_image([p for _, p in _frames(bg_run)])
     frames = _frames(run)
+    # The camera spans roughly +-30 deg around a yaw of a few degrees: anything
+    # beyond 45 deg is the operator or clutter, never a usable placement.
+    spots = [p for p in placements(bg, run) if abs(math.degrees(p[2])) <= 45]
+    held = [[q for t, q in frames if t0 <= t <= t1] for t0, t1, _, _ in spots]
+    bg_img = _median_image([q for _, q in _frames(bg_run)]) if bg_run != run else None
     rows = []
-    for t0, t1, b, r in placements(bg, run):
-        paths = [p for t, p in frames if t0 <= t <= t1]
-        im = _object_column(bg_img, _median_image(paths)) if paths else None
+    for (t0, t1, b, r), paths in zip(spots, held):
+        # Self-background: the median of the OTHER spots' frames, where this spot is empty.
+        ref = bg_img if bg_img is not None else _median_image(
+            [q for j, h in enumerate(held) if h is not paths for q in h[::max(1, len(h) // 5)][:5]])
+        im = _object_column(ref, _median_image(paths)) if paths else None
         if im is None:
             print(f'placement at {math.degrees(b):.1f} deg: not found in the image')
             continue
