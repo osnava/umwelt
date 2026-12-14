@@ -689,8 +689,13 @@ agent/jetson.sh dropcache <ip>        # event-time drop, no sudo (FIELD_NOTES #6
 /usr/src/tensorrt/bin/trtexec \
   --onnx=/ssd/umwelt/yolo11n-384x640.onnx \
   --saveEngine=/ssd/umwelt/yolo11n-fp16-384x640.engine \
-  --fp16 --memPoolSize=workspace:512MiB
+  --fp16 --memPoolSize=workspace:512M
 ```
+
+The unit suffix is `M`: trtexec 10.3 reads `512MiB` as **512 bytes** (its log
+prints `workspace: 0.00048828 MiB`), and the build then fails on the C2PSA
+attention block with "insufficient workspace" — 2026-12-13.
+`/ssd/int8/build_trtexec.sh` carries the same `MiB` spelling.
 
 Precedent: `/ssd/int8/build_trtexec.sh` (same `trtexec`, `workspace:…MiB`
 syntax proven on TRT 10.3, logs under `/ssd/int8/logs/`). Building from ONNX
@@ -704,6 +709,16 @@ at `/ssd/datasets/coco/`. Val the 384×640 ONNX in the container
 (`/ssd/int8/val_all.sh` pattern) and record mAP50-95 against the 640² baseline
 **0.391**. The Ultralytics skill's rule is *verify parity after every export*;
 the draft had no accuracy number for its own engine.
+
+The container's 8.3.225 cannot val a fixed non-square ONNX (it warms up at
+`imgsz²` and onnxruntime rejects the shape — 2026-12-13). Instead
+`umwelt/detector.py coco` scores val2017 through the shipping runtime
+(pycocotools, val settings: conf 0.001, IoU 0.7, multi-label, 300 dets), on
+this engine **and** on the 640² production engine; the shape change is the
+difference, independent of any scorer offset against 0.391. **Declared
+2026-12-13, before measuring: drop ≤ 3.0 pt mAP50-95.** COCO val is mostly
+640×480, so 384×640 scores it at 0.8× scale; the 640×360 camera frame is not
+downscaled at all — COCO is the pessimistic side.
 
 ### 3.3 Class filter `[AUTO]`
 
@@ -744,7 +759,11 @@ Filter classes **before** NMS.
 - **Runtime parity** `[GATE]` `[MEASURE]` — the shipping path (bare-TRT engine +
   handwritten letterbox/decode/conf-thresholds/class-aware-NMS/coordinate
   restoration) must match the container reference on identical images: record
-  per-class recall and box-coordinate deltas. The ONNX val above covers the
+  per-class recall and box-coordinate deltas. **Declared 2026-12-13, before
+  measuring:** reference = ultralytics predict on the FP32 ONNX in the
+  container, same lossless frames; pass = ≥ 97 % of its detections at the
+  §3.3 thresholds matched (same class, IoU ≥ 0.5) and matched box corners
+  p95 ≤ 2 px. The ONNX val above covers the
   *shape change*; this gate covers *conversion and runtime parity*. Reused
   engines carry the Ultralytics metadata header — strip before bare-TRT load
   (deserialize fails with a `plan->header.magicTag` assertion otherwise).
