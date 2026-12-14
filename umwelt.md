@@ -1310,7 +1310,7 @@ and still passes.
 [x] 2. Temporal pairing + intrinsics + yaw_offset (pole trick) ← 2026-12-13, Part 2 (umwelt/camera.py, umwelt/calib.py)
 [x] 3. yolo11n engine @ 384,640 + runtime parity gate  ← 2026-12-13, Part 3 (umwelt/detector.py)
 [x] 3.5 Co-residency screen (vLLM@0.58 + bare-TRT, 10 min) ← 2026-12-14: co-resident, min 198 MB available (umwelt/coresidency.sh)
-[ ] 4. cluster → associate → range → track → closing time ← core result
+[~] 4. cluster → associate → range → track → closing time ← built + indoor-tested 2026-12-14; road gates PENDING (owner)
 [ ] 5. (future work — Part 5 note)
 [ ] 6. VLM client, async, unresolved events only + value test
 [ ] 7. Co-residency: 30-min screen + ≥2 h soak       ← the measurement
@@ -1349,11 +1349,11 @@ lands.
 [x] Part 3: GPU compute latency            2.95 ms   (trtexec --loadEngine median; p99 2.96) (2026-12-13)
 [x] Part 3: end-to-end latency             6.77 / 7.06 ms p50/p95 (pre 1.34 + infer 3.88 + post 1.50; JPEG decode excluded) (2026-12-13)
 [x] Part 3: runtime parity vs reference    pass: recall 99.9 % (1977/1979, both misses near threshold); box corners p95 0.41 px, max 9.4 (2026-12-13)
-[ ] Part 4: mean beams/detection by class  ___
-[ ] Part 4: None-rate, ON_PLANE classes    ___ %     (should be low)
-[ ] Part 4: None-rate, OFF_PLANE classes   ___ %     (should be ~100)
-[ ] Part 4: track switches / generation    ___ / session
-[ ] Part 4: closing-time false triggers    ___ ; response delay ___ ms
+[ ] Part 4: mean beams/detection by class  PENDING road session (owner, 2026-12-14); indoor person 74–177
+[ ] Part 4: None-rate, ON_PLANE classes    PENDING road session; indoor person 0.8–10 %
+[ ] Part 4: None-rate, OFF_PLANE classes   PENDING road session (none indoors)
+[ ] Part 4: track switches / generation    PENDING road session; walk test 4 tracks, 7 reinits / 100 s
+[ ] Part 4: closing-time false triggers    walk test 0 standing; delay ~1.9 s at 0.6 m/s — road PENDING
 [x] Part 4: full pipeline latency          8.2 / 8.5 ms p50/p95 (detect 7.05 + fuse 1.14; JPEG decode 1.7 extra) (2026-12-14)
 [ ] Part 6: answers valid/abstained/trunc  ___% / ___% / ___%
 [ ] Part 6: value test (img-only vs +geom) Δ___
