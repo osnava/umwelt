@@ -136,7 +136,7 @@ def _clusters(points, bg, margin_m=0.15):
 
 def placements(bg, log_dir, max_width_deg=10.0, min_sectors=30, still_deg=0.5, gate_deg=45.0):
     """Stretches of >= min_sectors where the LiDAR sees exactly one small new object,
-    holding still: [(t0_ns, t1_ns, bearing_rad, range_m)]. Wide clusters (the
+    holding still: [(t0_ns, t1_ns, bearing_rad, range_m, left_rad, right_rad)]. Wide clusters (the
     operator standing beside the rig) are ignored, not disqualifying."""
     clean = []
     for s in lidar.replay_sectors(log_dir, CAL_HALF_FOV_DEG):
@@ -145,15 +145,16 @@ def placements(bg, log_dir, max_width_deg=10.0, min_sectors=30, still_deg=0.5, g
         small = [c for c in _clusters(s.points, bg) if math.degrees(c[-1][1] - c[0][1]) <= max_width_deg
                  and abs(math.degrees(np.median([b for _, b, _ in c]))) <= gate_deg]
         ok = len(small) == 1
+        c = small[0] if ok else None
         clean.append((s.t_start_ns, s.t_end_ns,
-                      float(np.median([b for _, b, _ in small[0]])) if ok else None,
-                      float(np.median([r for _, _, r in small[0]])) if ok else None))
+                      float(np.median([b for _, b, _ in c])) if ok else None,
+                      float(np.median([r for _, _, r in c])) if ok else None,
+                      max(b for _, b, _ in c) if ok else None, min(b for _, b, _ in c) if ok else None))
     out, seg = [], []
 
     def close():
         if len(seg) >= min_sectors:
-            out.append((seg[0][0], seg[-1][1], float(np.median([x[2] for x in seg])),
-                        float(np.median([x[3] for x in seg]))))
+            out.append((seg[0][0], seg[-1][1]) + tuple(float(np.median([x[k] for x in seg])) for k in (2, 3, 4, 5)))
 
     for c in clean:
         if c[2] is not None and (not seg or abs(math.degrees(c[2] - seg[0][2])) <= still_deg):
@@ -166,14 +167,16 @@ def placements(bg, log_dir, max_width_deg=10.0, min_sectors=30, still_deg=0.5, g
     for p in out:
         q = merged[-1] if merged else None
         if q and abs(math.degrees(p[2] - q[2])) <= still_deg and abs(p[3] - q[3]) <= 0.05:
-            merged[-1] = (q[0], p[1], q[2], q[3])
+            merged[-1] = (q[0], p[1]) + q[2:]
         else:
             merged.append(p)
     return merged
 
 
 def _object_column(bg_img, img, thresh=30, top_frac=0.3, min_area=100):
-    """(u, v, width) of the object's upper end. The changed pixels of a placement
+    """(u, v, width, u_left, u_right) of the object: centroid of its upper end, and
+    its side edges (median per-row extremes over the blob's lower half, the
+    bottle body the LiDAR plane crosses). The changed pixels of a placement
     are a vertical stack (stand, box, object) that a dark box can split into
     blobs: take the topmost blob overlapping the largest one's columns, then the
     centroid of its top part."""
@@ -190,7 +193,9 @@ def _object_column(bg_img, img, thresh=30, top_frac=0.3, min_area=100):
              and st[k, cv2.CC_STAT_LEFT] < x1 and st[k, cv2.CC_STAT_LEFT] + st[k, cv2.CC_STAT_WIDTH] > x0]
     ys, xs = np.nonzero(lab == min(stack, key=lambda k: st[k, cv2.CC_STAT_TOP]))
     sel = ys <= ys.min() + max(8, int(top_frac * (ys.max() - ys.min())))
-    return float(xs[sel].mean()), float(ys[sel].mean()), int(np.ptp(xs[sel]) + 1)
+    body = [(xs[ys == y].min(), xs[ys == y].max()) for y in np.unique(ys[ys >= (ys.min() + ys.max()) / 2])]
+    return (float(xs[sel].mean()), float(ys[sel].mean()), int(np.ptp(xs[sel]) + 1),
+            float(np.median([a for a, _ in body])) - 0.5, float(np.median([b for _, b in body])) + 0.5)
 
 
 def yaw(intr_path, bg_run, runs, out=None):
@@ -206,12 +211,12 @@ def yaw(intr_path, bg_run, runs, out=None):
     spots, held = [], []
     for run in runs:
         frames = _frames(run)
-        for t0, t1, b, r in placements(bg, run):
-            spots.append((t0, t1, b, r, run, frames[0][0]))
+        for t0, t1, b, r, el, er in placements(bg, run):
+            spots.append((t0, t1, b, r, el, er, run, frames[0][0]))
             held.append([q for t, q in frames if t0 <= t <= t1])
     bg_img = _median_image([q for _, q in _frames(bg_run)]) if bg_run else None
     rows = []
-    for (t0, t1, b, r, run, tr0), paths in zip(spots, held):
+    for (t0, t1, b, r, el, er, run, tr0), paths in zip(spots, held):
         # Self-background: the median of the OTHER spots' frames, where this spot is empty.
         others = [q for h in held if h is not paths for q in h[::max(1, len(h) // 5)][:5]]
         if bg_img is None and not others:
@@ -222,9 +227,12 @@ def yaw(intr_path, bg_run, runs, out=None):
         if im is None:
             print(f'placement at {math.degrees(b):.1f} deg: not found in the image')
             continue
-        x = cv2.undistortPoints(np.array([[[im[0], im[1]]]], np.float32), K, dist).ravel()[0]
+        x, xl, xr = cv2.undistortPoints(np.array([[[im[0], im[1]], [im[3], im[1]], [im[4], im[1]]]], np.float32),
+                                        K, dist).reshape(-1, 2)[:, 0]
         rows.append({'run': os.path.basename(run), 't_s': (t0 - tr0) / 1e9, 'hold_s': (t1 - t0) / 1e9, 'lidar_deg': math.degrees(b),
                      'range_m': r, 'u': im[0], 'v': im[1], 'u_width': im[2], 'cam_deg': math.degrees(-math.atan(x)),
+                     'lidar_left_deg': math.degrees(el), 'lidar_right_deg': math.degrees(er),
+                     'cam_left_deg': math.degrees(-math.atan(xl)), 'cam_right_deg': math.degrees(-math.atan(xr)),
                      'frame': os.path.basename(paths[len(paths) // 2])})
     if len(rows) < 3:
         for r in rows:
@@ -244,12 +252,25 @@ def yaw(intr_path, bg_run, runs, out=None):
     # Validation done on the withheld half; the final value uses every placement.
     off_all = float(np.mean(lid - cam))
     loo = sorted(abs((lid[i] - cam[i]) - np.mean(np.delete(lid - cam, i))) for i in range(len(rows)))
+    # §2.3: both side edges of each placement, projected with a yaw fitted WITHOUT it.
+    for i, r in enumerate(rows):
+        o = float(np.mean(np.delete(lid - cam, i)))
+        r['edge_residual_deg'] = [r['lidar_left_deg'] - r['cam_left_deg'] - o, r['lidar_right_deg'] - r['cam_right_deg'] - o]
+    ed = np.array([e for r in rows for e in r['edge_residual_deg']])
+    ea = np.abs(ed)
+    edges = {'n': len(ed), 'abs_deg_median_p95_max': [float(np.median(ea)), float(np.percentile(ea, 95)), float(ea.max())],
+             'abs_px_median_p95_max': [float(np.radians(v) * intr['fx']) for v in (np.median(ea), np.percentile(ea, 95), ea.max())],
+             'abs_rad_median_p95_max': [float(np.radians(v)) for v in (np.median(ea), np.percentile(ea, 95), ea.max())],
+             'signed_deg_mean_left_right': [float(np.mean(ed[0::2])), float(np.mean(ed[1::2]))],
+             'tolerance_p95_deg': 1.0}
+    edges['gate'] = 'pass' if edges['abs_deg_median_p95_max'][1] <= 1.0 else 'FAIL'
     res = {'model': 'bearing_ccw = -atan(x_undistorted) + yaw_offset', 'intrinsics': os.path.abspath(intr_path),
            'runs': [os.path.abspath(r) for r in runs], 'placements': len(rows),
            'sign_gate_slope': slope, 'sign_gate': 'pass' if 0.8 < slope < 1.2 else 'FAIL',
            'yaw_offset_fit_half_deg': off,
            'validate_abs_residual_deg_median_max': [float(np.median(vres)), vres[-1]],
            'yaw_offset_deg': off_all, 'loo_abs_residual_deg_median_max': [float(np.median(loo)), loo[-1]],
+           'verify_2_3_heldout_edges': edges,
            'rows': rows}
     print(json.dumps({k: v for k, v in res.items() if k not in ('rows', 'runs')}))
     if out:
