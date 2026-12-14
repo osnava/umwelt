@@ -1354,7 +1354,7 @@ lands.
 [ ] Part 4: None-rate, OFF_PLANE classes   ___ %     (should be ~100)
 [ ] Part 4: track switches / generation    ___ / session
 [ ] Part 4: closing-time false triggers    ___ ; response delay ___ ms
-[ ] Part 4: full pipeline latency          ___ ms
+[x] Part 4: full pipeline latency          8.2 / 8.5 ms p50/p95 (detect 7.05 + fuse 1.14; JPEG decode 1.7 extra) (2026-12-14)
 [ ] Part 6: answers valid/abstained/trunc  ___% / ___% / ___%
 [ ] Part 6: value test (img-only vs +geom) Δ___
 [ ] Part 6: CoT direct-answer mode         latency ___ / accuracy ___
@@ -1485,6 +1485,56 @@ Build-order 3.5 screen notes (2026-12-14; logs `/ssd/umwelt/cores/20261214-scree
 - Not covered (Part 7): LiDAR + camera capture in the same process, the 30-min
   screen and the ≥ 2 h soak, a VLM restart, thermals. 200 MB is the margin
   Parts 4–6 have to live inside.
+
+Part 4 implementation notes, interim (2026-12-14; `umwelt/fusion.py`, replays
+under `/ssd/umwelt/fusion/`). **Not complete: the vehicle gates need a road
+recording, and the camera moved on the LiDAR (below), so Part 2 must be redone
+first.**
+
+- Pipeline as §4.1, replayed over camera.py recordings (`fusion.py run`):
+  merge riders → gap clusters (1° hole or 0.3 m + 5 % range step) → 1:1
+  association → 20th-percentile range from the owned cluster only → α-β
+  tracks (α 0.3, β = α²/(2−α), measured Δt) → closing time → unmatched
+  clusters. Every threshold is a named knob at the top of the file.
+- Two rules the indoor replays forced. (1) A cluster wider than the box but
+  covering it (≥ 80 %) is a candidate too, ranged from its returns inside the
+  box only: otherwise parked cars bumper to bumper (one long cluster) would all
+  read `no_return`. (2) Tracks match by bearing-span overlap (IoU ≥ 0.3) as
+  well as by centre (≤ 4°): a close person's box spans 40° and its centre
+  wanders more than any fixed gate.
+- Null grades as built: `ok`, `insufficient` (owned cluster < 5 beams),
+  `ambiguous` (two similar candidates and no track to decide, or the cluster
+  already owned — duplicate boxes), `no_return` (nothing at that bearing:
+  the fusion anomaly for ON_PLANE classes), `off_plane_expected`. `stale` /
+  `invalid_scan` belong to the live loop, which is not built: replay drops
+  unpaired sweeps (0 here).
+- Indoor replay, person only (2381 sweeps of the Part 2 recordings): 90 %
+  `ok`, mean 177 beams at 0.5–1 m; the rest `ambiguous` — a duplicate person
+  box the detector emits at IoU < 0.7, or the scan plane splitting body,
+  laptop and chair into clusters at < 1 m. 0 closing reports.
+- **Walk test** (`/ssd/umwelt/rec/20261214-walk`, 100 s, owner walking toward
+  and away from the rig three times, then across): with the Part 2 yaw the
+  boxes sat ~16° left of the person's LiDAR cluster (median −15.96° over 248
+  sweeps, p10–p90 −18.2…−14.4°) — **the camera turned on the LiDAR when the
+  rig was moved**, and the boxes ranged the wardrobe behind. Replayed with a
+  provisional yaw (−8.10°, `/ssd/umwelt/rig-provisional-20261214-walk/`,
+  walk-test only, not a calibration): 99 % → 91 % `ok`, 4 tracks.
+  - Stationary noise: range flat to ±5 mm, rate within ±0.03 m/s while
+    standing — 0 false closing reports.
+  - Approaches were slow: ~0.13, ~0.4 and ~0.6 m/s peak. Only the third
+    crossed the −0.5 m/s deadband: `closing` for 8 sweeps, 3.3 → 2.5 s, first
+    report ~1.9 s after the range began to fall (deadband plus the filter's
+    ramp). The first two were correctly `not_closing` *by the deadband* — the
+    §4.4 warning in practice: walking-speed closure sits under it. Stationary
+    noise is ~15× below the deadband, so there is room to lower it; tune on
+    road data, where the closure rates that matter live.
+  - Crossing at ~1.3–2 m produced a radial rate of −0.42 m/s (the range does
+    fall while crossing): under the deadband here, but crossing traffic
+    closes radially, as §4.4 says.
+  - Under ~0.8 m the plane splits the legs: `ambiguous` and generation
+    bumps while standing close.
+- **Next, `[HUMAN]`**: fix the camera rigidly to the LiDAR, redo the §2.2 yaw
+  (bottle spots), then a road session (vehicles at 5–20 m) for the §4.6 gates.
 
 State plainly which `[HUMAN]` steps remain outstanding. Do not report the build
 complete while Part 2 calibration is unverified — every downstream number
