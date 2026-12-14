@@ -171,20 +171,24 @@ def placements(bg, log_dir, max_width_deg=10.0, min_sectors=30, still_deg=0.5, g
     return merged
 
 
-def _object_column(bg_img, img, thresh=30, top_frac=0.2):
-    """(u, v, width) of the top part of the largest changed blob: the object's
-    upper end, above whatever it stands on (a stool shows in the image, not in
-    the scan plane)."""
+def _object_column(bg_img, img, thresh=30, top_frac=0.3, min_area=100):
+    """(u, v, width) of the object's upper end. The changed pixels of a placement
+    are a vertical stack (stand, box, object) that a dark box can split into
+    blobs: take the topmost blob overlapping the largest one's columns, then the
+    centroid of its top part."""
     mask = (cv2.absdiff(img, bg_img) > thresh).astype(np.uint8)
     # 7x7 opening: removes the 1-5 px edge streaks that the camera's uncontrollable
     # gain leaves along door frames; the object is >= 25 px wide at 3 m.
     mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
-    n, lab, stats, _ = cv2.connectedComponentsWithStats(mask)
+    n, lab, st, _ = cv2.connectedComponentsWithStats(mask)
     if n < 2:
         return None
-    ys, xs = np.nonzero(lab == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA])))
-    top = ys.min() + max(8, int(top_frac * (ys.max() - ys.min())))
-    sel = ys <= top
+    big = 1 + int(np.argmax(st[1:, cv2.CC_STAT_AREA]))
+    x0, x1 = st[big, cv2.CC_STAT_LEFT], st[big, cv2.CC_STAT_LEFT] + st[big, cv2.CC_STAT_WIDTH]
+    stack = [k for k in range(1, n) if st[k, cv2.CC_STAT_AREA] >= min_area
+             and st[k, cv2.CC_STAT_LEFT] < x1 and st[k, cv2.CC_STAT_LEFT] + st[k, cv2.CC_STAT_WIDTH] > x0]
+    ys, xs = np.nonzero(lab == min(stack, key=lambda k: st[k, cv2.CC_STAT_TOP]))
+    sel = ys <= ys.min() + max(8, int(top_frac * (ys.max() - ys.min())))
     return float(xs[sel].mean()), float(ys[sel].mean()), int(np.ptp(xs[sel]) + 1)
 
 
