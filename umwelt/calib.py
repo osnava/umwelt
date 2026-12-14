@@ -103,6 +103,7 @@ def _median_image(paths, n=31):
 
 
 BIN_DEG = 0.5
+CAL_HALF_FOV_DEG = 60.0     # wider than the camera so the sector edge never clips the object
 
 
 def _bin(bearing_rad):
@@ -113,7 +114,7 @@ def _background(log_dir, pct=80):
     """bearing bin -> far-edge range (m): the 80th percentile, so an object that
     visits a bearing only briefly (one placement) drops out of the background."""
     bins = {}
-    for s in lidar.replay_sectors(log_dir):
+    for s in lidar.replay_sectors(log_dir, CAL_HALF_FOV_DEG):
         for b, r, _ in s.points:
             bins.setdefault(_bin(b), []).append(r)
     return {k: float(np.percentile(v, pct)) for k, v in bins.items()}
@@ -135,7 +136,7 @@ def placements(bg, log_dir, max_width_deg=10.0, min_sectors=30, still_deg=0.5):
     """Stretches of >= min_sectors where the LiDAR sees exactly one small new object,
     holding still: [(t0_ns, t1_ns, bearing_rad, range_m)]."""
     clean = []
-    for s in lidar.replay_sectors(log_dir):
+    for s in lidar.replay_sectors(log_dir, CAL_HALF_FOV_DEG):
         cl = _clusters(s.points, bg)
         ok = len(cl) == 1 and len(cl[0]) >= 3 and \
             math.degrees(cl[0][-1][1] - cl[0][0][1]) <= max_width_deg
