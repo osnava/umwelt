@@ -6,7 +6,7 @@ The first three are detector.py. Bearings are CCW radians (left positive), the
 LiDAR's convention; image columns map to them through the Part 2 calibration
 (undistort, then bearing = -atan(x) + YAW_OFFSET).
 
-    python3 fusion.py run <rec> [<rec> ...] --out DIR [--overlay-every 10]
+    python3 fusion.py run <rec> [<rec> ...] --out DIR [--overlay-every 10] [--rig /ssd/umwelt/rig]
 
 Replays camera.py recordings through the shipping detector and this module:
 fusion.jsonl (one line per paired sweep), summary.json (§4.6 numbers), overlays.
@@ -448,8 +448,9 @@ def main():
     p.add_argument('recs', nargs='+')
     p.add_argument('--out', required=True)
     p.add_argument('--overlay-every', type=int, default=0)
+    p.add_argument('--rig', default=RIG_DIR, help='dir with intrinsics.json + extrinsic.json')
     a = ap.parse_args()
-    run(a.recs, a.out, a.overlay_every)
+    run(a.recs, a.out, a.overlay_every, a.rig)
 
 
 if __name__ == '__main__':
