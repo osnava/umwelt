@@ -2,6 +2,9 @@
 
 Extending a planar sensor's perceptual world with vision-language reasoning.
 
+▶ **[Watch the live demo](results/umwelt-live-demo.mp4)** — the whole stack
+running on the Jetson for 2 min 44 s ([what's on screen](#results)).
+
 Umwelt is a road-scene understanding **logger** for the Jetson Orin Nano 8GB.
 An LDROBOT STL-27L planar LiDAR supplies metric geometry — a single horizontal
 scan plane at 0.45 m. A USB camera and YOLO11n on bare TensorRT add detection,
