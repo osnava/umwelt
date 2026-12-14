@@ -80,7 +80,9 @@ measured_jetson:  # measured (Orin Nano, JetPack 6.2.2, onboard USB 2.0 hub port
     zoom_absolute: [100, 190]         # 100 = widest; changes intrinsics, keep at 100
     focus_absolute: [500, 900]        # 500 = far end: sharpest on a ~4 m target, blurred from 600 on
     focus_automatic_continuous: lockable  # 0 + focus_absolute=500 for Part 2.1 and driving
-    auto_exposure: [1 manual, 3 aperture priority]
+    auto_exposure: [1 manual, 3 aperture priority]   # manual is accepted but NOT honored: frame mean
+                                      # 95-100 at exposure_time_absolute 20 and 600, ~21 fps both
+                                      # (internal gain keeps adjusting); exposure is not lockable
     white_balance_automatic: lockable # white_balance_temperature 2300-6500
     power_line_frequency: [0 off, 1 50 Hz, 2 60 Hz]   # default 1
 
