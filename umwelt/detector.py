@@ -5,6 +5,7 @@ for the §3.2 / §3.4 gates.
     python3 detector.py coco  --engine E --out preds.json      # val2017, val settings, all 80 classes
     python3 detector.py score preds.json                       # pycocotools: throwaway container only
     python3 detector.py video --engine E --src /ssd/ny_streets.mp4 --out DIR   # latency, memory, dets
+    python3 detector.py loop  --engine E --src V --seconds S --log L.jsonl     # paced load, co-residency
     python3 detector.py reference --onnx O --out DIR           # ultralytics on DIR/src: container only
     python3 detector.py parity DIR                             # dets.json vs ref.json
 
@@ -242,6 +243,38 @@ def video(engine, src, out_dir, n=200, annotate=16):
     print(json.dumps({'frames': len(dets), 'latency_ms': lat, 'memory': mem, 'counts': counts}, indent=1))
 
 
+def loop(engine, src, seconds, log_path, hz=10.0, every=10.0):
+    """Co-residency load (§3.5 / Part 7): decode src and detect at the sector
+    cadence for `seconds`, one JSON line per `every` s with latency and memory."""
+    det = Detector(engine)
+    cap = cv2.VideoCapture(src)
+    t_end = time.monotonic() + seconds
+    t_win, lat, late = time.monotonic(), [], 0
+    with open(log_path, 'a') as log:
+        nxt = time.monotonic()
+        while nxt < t_end:
+            ok, f = cap.read()
+            if not ok:
+                cap.set(cv2.CAP_PROP_POS_FRAMES, 0)
+                continue
+            t0 = time.perf_counter()
+            det(f)
+            lat.append(time.perf_counter() - t0)
+            nxt += 1 / hz
+            pause = nxt - time.monotonic()
+            if pause > 0:
+                time.sleep(pause)
+            else:
+                late += 1                             # a sweep that would have waited
+            if time.monotonic() - t_win >= every:
+                log.write(json.dumps({'t': time.time(), 'n': len(lat), 'late': late,
+                                      'p50_ms': _pct(lat, 50) * 1e3, 'p95_ms': _pct(lat, 95) * 1e3,
+                                      'max_ms': max(lat) * 1e3, 'avail_mb': _meminfo('MemAvailable:'),
+                                      'rss_mb': _meminfo('VmRSS:', '/proc/self/status')}) + '\n')
+                log.flush()
+                t_win, lat, late = time.monotonic(), [], 0
+
+
 def reference(onnx, out_dir, imgsz=(384, 640)):
     """The container reference for the parity gate: ultralytics' own pre/post
     on the FP32 ONNX, same frames. Thresholds below every per-class CONF; parity
@@ -315,6 +348,11 @@ def main():
     p.add_argument('--src', required=True)
     p.add_argument('--out', required=True)
     p.add_argument('--n', type=int, default=200)
+    p = sub.add_parser('loop')
+    p.add_argument('--engine', required=True)
+    p.add_argument('--src', required=True)
+    p.add_argument('--seconds', type=float, required=True)
+    p.add_argument('--log', required=True)
     p = sub.add_parser('reference')
     p.add_argument('--onnx', required=True)
     p.add_argument('--out', required=True)
@@ -327,6 +365,8 @@ def main():
         score(a.preds)
     elif a.cmd == 'video':
         video(a.engine, a.src, a.out, a.n)
+    elif a.cmd == 'loop':
+        loop(a.engine, a.src, a.seconds, a.log)
     elif a.cmd == 'reference':
         reference(a.onnx, a.out)
     else:
