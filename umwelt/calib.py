@@ -130,7 +130,7 @@ def _clusters(points, bg, margin_m=0.15):
     return out + ([cur] if cur else [])
 
 
-def placements(bg, log_dir, max_width_deg=6.0, min_sectors=30, still_deg=0.5):
+def placements(bg, log_dir, max_width_deg=10.0, min_sectors=30, still_deg=0.5):
     """Stretches of >= min_sectors where the LiDAR sees exactly one small new object,
     holding still: [(t0_ns, t1_ns, bearing_rad, range_m)]."""
     clean = []
