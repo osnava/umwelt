@@ -1,6 +1,6 @@
 """§2.1 intrinsics from a recorded checkerboard: frames/*.jpg of a camera.py recording.
 
-    python3 calib.py intrinsics <run> --square-mm 19.33 --out /ssd/umwelt/rig/intrinsics.json
+    python3 calib.py intrinsics <run> [<run> ...] --square-mm 19.33 --out /ssd/umwelt/rig/intrinsics.json
 """
 import argparse
 import glob
@@ -12,8 +12,8 @@ import cv2
 import numpy as np
 
 
-def intrinsics(log_dir, out, square_mm, cols=9, rows=6, step=2, max_views=60):
-    files = sorted(glob.glob(os.path.join(log_dir, 'frames', '*.jpg')))[::step]
+def intrinsics(log_dirs, out, square_mm, cols=9, rows=6, step=2, max_views=60):
+    files = [f for d in log_dirs for f in sorted(glob.glob(os.path.join(d, 'frames', '*.jpg')))[::step]]
     obj = np.zeros((cols * rows, 3), np.float32)
     obj[:, :2] = np.mgrid[0:cols, 0:rows].T.reshape(-1, 2) * square_mm
     found, size = [], None
@@ -60,7 +60,7 @@ def intrinsics(log_dir, out, square_mm, cols=9, rows=6, step=2, max_views=60):
     cells = {(int(8 * x / size[0]), int(6 * y / size[1])) for _, c in picked for x, y in c}
     fx, fy, cx, cy = K[0, 0], K[1, 1], K[0, 2], K[1, 2]
     res = {
-        'source': os.path.abspath(log_dir), 'image_size': list(size), 'board': [cols, rows],
+        'source': [os.path.abspath(d) for d in log_dirs], 'image_size': list(size), 'board': [cols, rows],
         'square_mm': square_mm, 'frames_scanned': len(files), 'views_found': len(found),
         'views_used': len(picked), 'rms_px': rms,
         'view_err_px_median_max': [float(np.median(errs)), float(max(errs))],
@@ -69,7 +69,7 @@ def intrinsics(log_dir, out, square_mm, cols=9, rows=6, step=2, max_views=60):
         'hfov_deg': math.degrees(2 * math.atan(size[0] / 2 / fx)),
         'vfov_deg': math.degrees(2 * math.atan(size[1] / 2 / fy)),
         'dfov_deg': math.degrees(2 * math.atan(math.hypot(*size) / 2 / math.sqrt(fx * fy))),
-        'views': [os.path.basename(f) for f, _ in picked],
+        'views': [f for f, _ in picked],
     }
     os.makedirs(os.path.dirname(os.path.abspath(out)), exist_ok=True)
     with open(out, 'w') as f:
@@ -85,11 +85,11 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
     p = sub.add_parser('intrinsics')
-    p.add_argument('log_dir')
+    p.add_argument('log_dirs', nargs='+')
     p.add_argument('--square-mm', type=float, required=True)
     p.add_argument('--out', required=True)
     a = ap.parse_args()
-    intrinsics(a.log_dir, a.out, a.square_mm)
+    intrinsics(a.log_dirs, a.out, a.square_mm)
 
 
 if __name__ == '__main__':
