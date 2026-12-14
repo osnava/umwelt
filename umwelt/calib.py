@@ -158,24 +158,19 @@ def placements(bg, log_dir, max_width_deg=6.0, min_sectors=30, still_deg=0.5):
     return out
 
 
-def _object_column(bg_img, img, thresh=30):
-    """(u, v, width) centroid of the changed pixels in the strongest column band."""
-    mask = cv2.absdiff(img, bg_img) > thresh
-    mask = cv2.morphologyEx(mask.astype(np.uint8), cv2.MORPH_OPEN, np.ones((3, 3), np.uint8)).astype(bool)
-    col = mask.sum(0)
-    if col.max() == 0:
+def _object_column(bg_img, img, thresh=30, top_frac=0.2):
+    """(u, v, width) of the top part of the largest changed blob: the object's
+    upper end, above whatever it stands on (a stool shows in the image, not in
+    the scan plane)."""
+    mask = (cv2.absdiff(img, bg_img) > thresh).astype(np.uint8)
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    n, lab, stats, _ = cv2.connectedComponentsWithStats(mask)
+    if n < 2:
         return None
-    on = np.append(col > 0.3 * col.max(), False)
-    runs, start = [], None
-    for u, v in enumerate(on):
-        if v and start is None:
-            start = u
-        elif not v and start is not None:
-            runs.append((start, u))
-            start = None
-    a, b = max(runs, key=lambda r: col[r[0]:r[1]].sum())
-    ys, xs = np.nonzero(mask[:, a:b])
-    return float(xs.mean() + a), float(ys.mean()), b - a
+    ys, xs = np.nonzero(lab == 1 + int(np.argmax(stats[1:, cv2.CC_STAT_AREA])))
+    top = ys.min() + max(8, int(top_frac * (ys.max() - ys.min())))
+    sel = ys <= top
+    return float(xs[sel].mean()), float(ys[sel].mean()), int(np.ptp(xs[sel]) + 1)
 
 
 def yaw(intr_path, bg_run, run):
