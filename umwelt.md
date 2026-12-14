@@ -1308,7 +1308,7 @@ and still passes.
 [x] 0. Machine state + vLLM envelope measured       ← 2026-09-10, Part 0
 [x] 1. UART parse + raw chunk logging + polar plot   ← 2026-12-13, Part 1 (umwelt/lidar.py)
 [x] 2. Temporal pairing + intrinsics + yaw_offset (pole trick) ← 2026-12-13, Part 2 (umwelt/camera.py, umwelt/calib.py)
-[ ] 3. yolo11n engine @ 384,640 + runtime parity gate
+[x] 3. yolo11n engine @ 384,640 + runtime parity gate  ← 2026-12-13, Part 3 (umwelt/detector.py)
 [ ] 3.5 Co-residency screen (vLLM@0.58 + bare-TRT, 10 min) ← kill it cheaply here
 [ ] 4. cluster → associate → range → track → closing time ← core result
 [ ] 5. (future work — Part 5 note)
@@ -1344,10 +1344,11 @@ lands.
 [x] Part 2: projection residual med/p95    see notes (tolerance p95 ≤ 1.0° ≈ 10 px, declared first). Automatic edge score 4.95 / 21.3 px FAIL;
                                            owner accepted the visual check 2026-12-13 (LiDAR edges on object sides in all 6 independent spots)
 [x] Part 2: pairing skew median/p95        16.6 / 31.0 ms (max 34.0; limit 50; 0 unsynchronized of 295; 15 fps, 0 gaps) (2026-12-13)
-[ ] Part 3: engine built via trtexec       yes / no  (must be yes)
-[ ] Part 3: GPU compute latency            ___ ms    (expect ~3)
-[ ] Part 3: end-to-end latency             ___ ms
-[ ] Part 3: runtime parity vs reference    pass / fail (per-class recall, box deltas)
+[x] Part 3: engine built via trtexec       yes (FP16, workspace:512M; header-free) (2026-12-13)
+[x] Part 3: mAP50-95, 384×640 vs 640²      0.362 vs 0.390, Δ −2.8 pt (declared ≤ 3.0; same runtime + pycocotools) (2026-12-13)
+[x] Part 3: GPU compute latency            2.95 ms   (trtexec --loadEngine median; p99 2.96) (2026-12-13)
+[x] Part 3: end-to-end latency             6.77 / 7.06 ms p50/p95 (pre 1.34 + infer 3.88 + post 1.50; JPEG decode excluded) (2026-12-13)
+[x] Part 3: runtime parity vs reference    pass: recall 99.9 % (1977/1979, both misses near threshold); box corners p95 0.41 px, max 9.4 (2026-12-13)
 [ ] Part 4: mean beams/detection by class  ___
 [ ] Part 4: None-rate, ON_PLANE classes    ___ %     (should be low)
 [ ] Part 4: None-rate, OFF_PLANE classes   ___ %     (should be ~100)
@@ -1362,7 +1363,7 @@ lands.
 [ ] Part 7: swap activity observed         yes / no
 [ ] Part 7: VERDICT — co-resident on 8 GB  yes / no
 [ ] Part 8: viewer overhead (RSS + per-sweep cost) ___ MB / ___ ms
-[ ] Any deviation from Settled decisions   none through Part 2 (implementation notes below)
+[ ] Any deviation from Settled decisions   none through Part 3 (implementation notes below)
 ```
 
 Part 1 implementation notes (2026-12-13; recording
@@ -1424,6 +1425,40 @@ Part 2 implementation notes (2026-12-13; calibration files
   2026-12-13). Not used for bearings; with a level camera the plane falls at
   image row ≈ cy + fy·0.05/r (≈203 px at 1 m, ≈182 px at 4 m).
 - Open for the owner: mains frequency.
+
+Part 3 implementation notes (2026-12-13; artifacts in `/ssd/umwelt/det/`):
+
+- Detector files live in `/ssd/umwelt/det/` (the plan said `/ssd/umwelt/`):
+  `yolo11n-384x640.{pt,onnx}`, `yolo11n-fp16-384x640.engine`, build and
+  load logs. The ONNX output is `1×84×5040`.
+- **trtexec reads `workspace:512MiB` as 512 bytes**; the build fails with
+  "insufficient workspace" on the attention block. `512M` builds (§3.2 fixed).
+- **Accuracy gate run through the shipping runtime**, not container val
+  (8.3.225 cannot val a fixed non-square ONNX). The 640² production engine
+  scores 0.3895 here against ultralytics' own 0.391, so the scorer offset is
+  0.15 pt. The drop is mostly in small objects (0.194 → 0.160) — COCO's 4:3
+  frames are scored at 0.8× in this shape; the camera's 640×360 is not
+  scaled. Pass by 0.2 pt of the declared 3.0.
+- **Parity reference** is ultralytics predict on the FP32 ONNX (onnxruntime
+  CUDA) in the container, on 200 lossless frames from `/ssd/ny_streets.mp4`
+  (640×360, a Manhattan street). 33 of our 2010 boxes have no reference
+  match: same near-threshold effect, the other way. Conf delta p95 0.01.
+- **Road scene**: detections checked by eye on the annotated frames
+  (`/ssd/umwelt/det/road/ann/`): taxis, cars, vans (as truck), pedestrians,
+  traffic lights; boxes on the objects.
+- **System cost of the detector process: 271 MB** (MemAvailable delta,
+  engine + context + 200 frames of real pre/post; cv2 and numpy imported
+  before the baseline), RSS 593 MB including the 200 held frames. The
+  2026-09-10 figure (209 MB) was the 640² engine on zeros with no pre/post.
+  Part 7 budgets with 271.
+- Inference runs on the default CUDA stream (TensorRT warns it adds
+  syncs). Infer is 3.88 ms against 2.95 GPU compute: copies plus syncs. Not
+  worth a stream until a budget needs the ~1 ms.
+- Class filter, per-class thresholds and class-aware NMS (OpenCV
+  `NMSBoxesBatched`, IoU 0.7) are in `decode()`; the unit tests run on the
+  Jetson (`python3 -m pytest umwelt`: the PC has no cv2).
+- pycocotools exists only inside the throwaway scoring container
+  (`pip install` from a wheel there); nothing was installed on the host.
 
 State plainly which `[HUMAN]` steps remain outstanding. Do not report the build
 complete while Part 2 calibration is unverified — every downstream number
