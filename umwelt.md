@@ -638,7 +638,10 @@ built for 3D scanners and have nothing to register against with a single plane.
 
 Overlay projected LiDAR returns onto the live image as a tick strip. Returns
 must land on object edges. Report residual as median / p95 / max, in pixels
-and radians, against a predeclared tolerance. **Range-dependent residuals**
+and radians, against a predeclared tolerance (**declared 2026-12-13, before
+measuring: p95 ≤ 1.0°, ≈10 px at fx 562** — a pedestrian at 10 m spans ~2.9°,
+a car at 15 m 6.7°, so 1° keeps the range lookup inside the box).
+**Range-dependent residuals**
 (parallax from a non-coaxial mount) mean the lateral-offset term is required —
 or restrict the declared calibrated range band.
 
