@@ -8,8 +8,10 @@ fusion.jsonl, vlm.jsonl and summary.json.
 
 live.sh starts vLLM first. Without vLLM on :8010 the loop runs and the VLM stays off.
 --vlm-periodic is the §8.2 demo mode: skip the §6.1 events, ask every cooldown about the
-nearest person (one free sentence, not the bounded format); --vlm-cooldown shortens the
-cooldown. Never on a measurement drive.
+nearest person: what they are doing, why, and what comes next (NOW / WHY / NEXT, not the
+bounded format), given one image plus their last HIST_S seconds of LiDAR track as text (one
+image per prompt is a deployment setting, §6). --vlm-cooldown shortens the cooldown. Never on
+a measurement drive.
 """
 import argparse
 import base64
@@ -43,6 +45,7 @@ VLM_PIXELS = 50176         # §6.3: the preprocessor's budget; resize client-sid
 VLM_ROWS = 8               # §6.2 nearest-first cap
 VLM_UNMATCHED_ROWS = 4
 VLM_EXPIRE_S = 30.0
+HIST_S = 4                 # s of measured track history in the demo prompt, one sample per second
 PERSIST_DEG, PERSIST_M = 2.0, 0.3   # an unmatched cluster seen in 2 consecutive sweeps (§6.1)
 MEM_ABORT_MB = 100         # Part 7 limit: stop the run, keep what was logged
 CTRLS = 'focus_automatic_continuous=0,focus_absolute=500,zoom_absolute=100'
@@ -153,8 +156,35 @@ def _centre_deg(span):
     return (span[0] + span[1]) / 2
 
 
-def build_prompt(rec, persistent, reason, hfov_deg, w=640, h=360):
+def _xy_m(r, bearing_deg):
+    b = math.radians(bearing_deg)
+    return r * math.cos(b), r * math.sin(b)
+
+
+def history_lines(samples, t, n=HIST_S):
+    """Measured (t, range_m, bearing_deg) samples -> the track's path as text: one sample per
+    second back from t, oldest first (gaps skipped), plus the net motion in words, so the model
+    reasons over what the LiDAR saw instead of doing arithmetic. [] if under 2 samples."""
+    picked = []
+    for k in range(n, -1, -1):
+        s = min(samples, key=lambda s: abs(s[0] - (t - k)), default=None)
+        if s and abs(s[0] - (t - k)) <= 0.5 and s not in picked:
+            picked.append(s)
+    if len(picked) < 2:
+        return []
+    xy = [_xy_m(r, b) for _, r, b in picked]
+    path = ' | '.join(f"{'now' if abs(s[0] - t) <= 0.5 else f'{s[0] - t:.0f}s'} x={x:.1f} y={y:+.1f}"
+                      for s, (x, y) in zip(picked, xy))
+    dr, dy = picked[-1][1] - picked[0][1], xy[-1][1] - xy[0][1]
+    radial = f'{-dr:.1f}m toward the rig' if dr < -0.2 else f'{dr:.1f}m away from the rig' if dr > 0.2 else 'same distance'
+    lateral = f", {abs(dy):.1f}m to the rig's {'left' if dy > 0 else 'right'}" if abs(dy) > 0.2 else ''
+    return [f'  path (LiDAR, x forward y left, metres): {path}',
+            f'  net over {picked[-1][0] - picked[0][0]:.0f}s: {radial}{lateral}']
+
+
+def build_prompt(rec, persistent, reason, hfov_deg, w=640, h=360, history=None):
     """§6.4: the coordinate contract, geometry rows nearest-first (capped), one bounded question.
+    history: {(track id, gen): [(t, range_m, bearing_deg), ...]}, used by the demo question.
     Returns (text, track the question is about or None)."""
     ranged = sorted((d for d in rec['dets'] if d['range_m'] is not None), key=lambda d: d['range_m'])[:VLM_ROWS]
     unresolved = [d for d in rec['dets'] if d['range_m'] is None and d['cls'] in ON_PLANE]
@@ -179,8 +209,6 @@ def build_prompt(rec, persistent, reason, hfov_deg, w=640, h=360):
         L += [''] + [f"UNMATCHED LIDAR (return, no detection): cluster {_centre_deg(c['span_deg']):+.0f}°"
                      f"±{(c['span_deg'][1] - c['span_deg'][0]) / 2:.1f}°, {c['range_m']:.1f}m, {c['n']} beams" for c in un]
     tail = 'Answer with visible / uncertain / unreadable plus one sentence.'
-    if reason == 'periodic':                                 # §8.2 demo: a description, not a bounded check
-        tail = 'Answer in two short sentences.'
     people = [d for d in ranged if d['cls'] == 0 and d['track']]
     about = None
     if reason == 'unresolved' and unresolved:
@@ -190,10 +218,15 @@ def build_prompt(rec, persistent, reason, hfov_deg, w=640, h=360):
     elif reason == 'unmatched' and un:
         c = un[0]
         q = f"what object is at the unmatched cluster {_centre_deg(c['span_deg']):+.0f}°, {c['range_m']:.1f}m?"
-    elif people and reason == 'periodic':                   # demo: activity + LiDAR position
-        about = people[0]['track']
-        q = (f'what is person {tid(people[0])} doing? Then state their distance to the rig and their '
-             'position (x forward, y left, in metres), taken from the LiDAR row above.')
+    elif people and reason == 'periodic':                   # demo: now / why / next over the measured path
+        d = people[0]
+        about = d['track']
+        hist = history_lines((history or {}).get(tuple(d['track']), []), rec['t'])
+        if hist:
+            L += ['', f'TRACK {tid(d)} (measured):'] + hist
+        q = f'what is person {tid(d)} doing, why, and what will they do next?'
+        tail = ('Answer in three short lines. NOW: what they are doing. WHY: what in the scene explains it. '
+                'NEXT: where they will be in 2 s (toward the rig, away, left, right or staying), or uncertain.')
     elif people:                                            # reinit: the person in view
         about = people[0]['track']
         q = f'what is person {tid(people[0])} doing, and what object is closest to them?'
@@ -217,6 +250,7 @@ class VLM:
         self.answer = None
         self.asked = set()
         self.prev_unmatched = []
+        self.hist = {}                                      # (track id, gen) -> deque of (t, range_m, bearing_deg)
         self.n = self.errors = 0
         self.lat = []
         try:
@@ -244,7 +278,18 @@ class VLM:
             return new[0][0]
         return None
 
+    def _remember(self, rec):
+        """Every sweep: each ranged track's measured position, kept HIST_S + 1 s, for history_lines."""
+        t = rec['t']
+        for d in rec['dets']:
+            if d['track'] and d['range_m'] is not None:
+                self.hist.setdefault(tuple(d['track']), collections.deque(maxlen=20 * (HIST_S + 1))).append(
+                    (t, d['range_m'], _centre_deg(d['span_deg'])))
+        for k in [k for k, q in self.hist.items() if q[-1][0] < t - HIST_S - 1]:
+            del self.hist[k]
+
     def tick(self, rec, img):
+        self._remember(rec)
         persistent = self._persistent(rec['unmatched'])
         now = time.monotonic()
         if not self.up or self.inflight or now - self.last < self.cooldown:
@@ -255,7 +300,7 @@ class VLM:
         self.last = now                                     # reserve BEFORE spawning
         self.inflight = True
         self.n += 1
-        prompt, about = build_prompt(rec, persistent, reason, self.hfov, img.shape[1], img.shape[0])
+        prompt, about = build_prompt(rec, persistent, reason, self.hfov, img.shape[1], img.shape[0], self.hist)
         snap = {'n': self.n, 'frame': rec['frame'], 't': rec['t'], 'reason': reason, 'about': about, 'prompt': prompt}
         k = math.sqrt(VLM_PIXELS / (img.shape[0] * img.shape[1]))
         small = cv2.resize(img, (int(img.shape[1] * k), int(img.shape[0] * k)), interpolation=cv2.INTER_AREA)
@@ -352,7 +397,7 @@ def render(img, rig, dets, clusters, points, t, vlm, tele):
         live = a['about'] and any(d.track and [d.track.id, d.track.gen] == a['about'] for d in dets)
         about = f" about #{a['about'][0]}" + ('' if live else ' (gone)') if a['about'] else ''
         head = f"VLM {a['latency']:.1f}s, {time.monotonic() - a['done']:.0f}s ago{about}"
-        lines = textwrap.wrap(a['text'], 46)[:7]
+        lines = [w for para in a['text'].splitlines() for w in textwrap.wrap(para, 46)][:7]
     else:
         head, lines = ('VLM asking...' if vlm.inflight else 'VLM idle' if vlm.up else 'VLM off'), []
     cv2.putText(p, head, (8, y), cv2.FONT_HERSHEY_SIMPLEX, 0.4, (255, 200, 0), 1)

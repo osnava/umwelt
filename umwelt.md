@@ -1581,6 +1581,18 @@ demo; not a Part 6/7/8 result.**
   substituted ~1.4 m; it copied x/y better but flipped a sign once. That is
   §6.4's rule demonstrated — geometry comes from the LiDAR and is drawn from
   the LiDAR; the VLM's restatement of it is never a source.
+- Demo question changed after Take 2 (Alpamayo track, step 1; README *From
+  Alpamayo to Umwelt*), **built and unit-tested, not yet run on the rig**:
+  the nearest person's last `HIST_S` = 4 s of LiDAR track goes in as text,
+  one sample per second plus the net motion in words, and the model answers
+  NOW / WHY / NEXT (next = toward / away / left / right / staying in 2 s, or
+  uncertain). It no longer restates distance or x/y. Several *images* per
+  question are out: `--limit-mm-per-prompt '{"image":1}'` is a settled
+  deployment flag, and tiling frames into one 50k-pixel image would leave
+  each ~145×80 px (§6.3) — the measured path is the history instead. Sample
+  prompt ~775 characters, inside §6.2's 874-token cap; verify `prompt_tokens`
+  and the answer format on the first run (§6.5 gate unchanged). Event mode
+  (§6.1/§6.4) is unchanged.
 - Fixed on the way: the §2.3 tick strip called `applyColorMap` per beam
   (110 ms per frame → pixel writes from a LUT); the loop now waits out the
   camera's ~1-in-3 failed stream start before pairing.

@@ -19,7 +19,23 @@ def test_prompt_rows_nearest_first_capped_and_question_about_the_nearest_person(
     assert len(rows) == live.VLM_ROWS and ' 1.0m' in rows[0] and about == [9, 0]
     assert 'person id9 doing' in text and text.startswith('IMAGE 640x360, HFOV 59°')
     assert ' 1.0m +0° x=1.0m forward y=+0.0m left' in rows[0]              # demo: LiDAR position supplied
-    assert text.endswith('Answer in two short sentences.')
+    assert 'NOW:' in text and 'WHY:' in text and text.endswith('or uncertain.')
+    assert 'TRACK' not in text                                  # no history given: no path block
+
+
+def test_history_is_the_measured_path_one_sample_per_second_with_net_motion(tmp_path):
+    v = live.VLM(tmp_path / 'vlm.jsonl', 59.3)
+    for k in range(51):                                         # 5 s at 10 Hz: 3.0 m -> 2.0 m, straight ahead
+        v._remember({'t': 10 + k / 10, 'dets': [det(3.0 - k / 50)]})
+    v._remember({'t': 30.0, 'dets': []})                        # long gone: pruned
+    assert not v.hist
+    for k in range(51):
+        v._remember({'t': 40 + k / 10, 'dets': [det(3.0 - k / 50)]})
+    text, about = live.build_prompt({**rec([det(2.0)]), 't': 45.0}, [], 'periodic', 59.3, history=v.hist)
+    assert about == [1, 0]
+    assert 'path (LiDAR, x forward y left, metres): -4s x=2.8 y=+0.0 | -3s' in text
+    assert '| now x=2.0 y=+0.0' in text and 'net over 4s: 0.8m toward the rig' in text
+    assert live.history_lines([(45.0, 2.0, 0.0)], 45.0) == []  # one sample is no path
 
 
 def test_worth_asking_dedups_by_event_and_generation(tmp_path):

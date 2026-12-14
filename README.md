@@ -93,7 +93,7 @@ pieces split apart so each one can be measured.
 |---|---|---|---|
 | **Sense** | Up to 4 cameras, with a history of frames | LiDAR at 10 Hz plus one camera, read with raw drivers | — |
 | **Perceive** | Inside the model, end to end | YOLO11n + LiDAR fusion + tracker: measured range, range rate, closing time | — |
-| **Reason** | Cosmos backbone reasons about layout and intent | Cosmos-Reason2-2B (same family) describes one frame, asynchronously | Several frames per question; ask what is happening, why, and what comes next |
+| **Reason** | Cosmos backbone reasons about layout and intent | Cosmos-Reason2-2B (same family) describes one frame, asynchronously | Add the object's measured path over the last few seconds; ask what is happening, why, and what comes next |
 | **Act** | 8 waypoints to a motion controller | Nothing, by design | Shadow mode: predict where each tracked object goes next, log it, never act on it |
 | **Evaluate** | Success rate; distance between predicted and real paths (minADE / minFDE) | A verification gate per part; VLM value test pending | Score each prediction against where the LiDAR actually saw the object go |
 
@@ -109,16 +109,18 @@ Where Umwelt differs on purpose:
   run on this board at all is an open question, tracked in the
   [VLM selection log](vlm-candidates-2026-09.md#addendum-5--alpamayo-2-edge-for-robotics-the-small-release-exists-2026-12-14).
 
-**Roadmap on the Alpamayo track**, in order. None of it is built yet.
+**Roadmap on the Alpamayo track**, in order.
 
-1. Multi-frame, cause-and-effect questions to Cosmos-Reason2-2B: what is
-   happening, why it matters, what comes next.
-2. Shadow-mode waypoints for tracked objects, in Alpamayo's 8 × (x, y, heading)
+1. 🟡 *Built, not yet run on the rig.* Cause-and-effect questions to
+   Cosmos-Reason2-2B: one camera image plus the person's last 4 s of LiDAR
+   track as text, answered as NOW / WHY / NEXT. The deployment allows one
+   image per question, so the measured path stands in for extra frames.
+2. ⬜ Shadow-mode waypoints for tracked objects, in Alpamayo's 8 × (x, y, heading)
    format, scored with minADE / minFDE against the LiDAR tracks.
-3. Export recordings to [LeRobot](https://github.com/huggingface/lerobot)
+3. ⬜ Export recordings to [LeRobot](https://github.com/huggingface/lerobot)
    format, so drives can feed NVIDIA's
    [Alpamayo training recipes](https://github.com/NVlabs/alpamayo-recipes).
-4. A memory test of Alpamayo 2 Edge on this board, like the Step 3.5
+4. ⬜ A memory test of Alpamayo 2 Edge on this board, like the Step 3.5
    co-residency test, once a JetPack 6 runtime for it exists.
 
 ## Engineering highlights
