@@ -146,7 +146,7 @@ silent → hard stop, and it is the most reliable component in the stack.
 |---|---|
 | Compute | Jetson Orin Nano 8GB Super (P3767-0005), JetPack 6.2.2 / L4T R36.5.2, TensorRT 10.3.0.30, CUDA 12.6 — verified 2026-09-10 |
 | Power mode | MAXN_SUPER, locked at boot by `jetson_clocks.service` (verified active). **Verify, never set** — `nvpmodel -q`, `systemctl is-active jetson_clocks.service`; the boot service owns clocks and fan |
-| LiDAR | LDROBOT STL-27L — 25 m, 10 Hz, 0.167°, 921600 baud, UART. **Not attached yet** (no `/dev/ttyUSB*` on 2026-09-10) |
+| LiDAR | LDROBOT STL-27L — 25 m, 10 Hz, 0.167°, 921600 baud, UART. Attached 2026-12-13 via CP2102 (`10c4:ea60`) at `/dev/serial/by-id/usb-Silicon_Labs_CP2102_USB_to_UART_Bridge_Controller_0001-if00-port0`; 0° (the arrow on the housing) is the rig's forward |
 | Camera | USB UVC webcam — **none attached to the Jetson** (no `/dev/video*` on 2026-09-10; the Cosmos demo used the PC's webcam). Model-agnostic by design: each physical camera is described by a profile in [`cameras/`](cameras/) (schema + regeneration tools there); a profile existing is not a selection. `[HUMAN]` prerequisite for Part 2: attach one and enumerate it on-target |
 | Storage | NVMe: rootfs on p1, data on `/ssd` (578 GB free). Everything this plan produces lives under `/ssd/umwelt/` — the `/ssd/int8/` convention |
 
@@ -1284,7 +1284,7 @@ and still passes.
 
 ```
 [x] 0. Machine state + vLLM envelope measured       ← 2026-09-10, Part 0
-[ ] 1. UART parse + raw chunk logging + polar plot   ← no GPU, start here
+[x] 1. UART parse + raw chunk logging + polar plot   ← 2026-12-13, Part 1 (umwelt/lidar.py)
 [ ] 2. Temporal pairing + intrinsics + yaw_offset (pole trick)
 [ ] 3. yolo11n engine @ 384,640 + runtime parity gate
 [ ] 3.5 Co-residency screen (vLLM@0.58 + bare-TRT, 10 min) ← kill it cheaply here
@@ -1312,12 +1312,12 @@ lands.
 [x] Part 0: free -m with vLLM idle          711 MB available at 1024/0.58; 0.55 refused (2026-09-10)
 [x] Part 0: image prompt_tokens (50176 px)  80–83 incl. question + template → ~50 image tokens (2026-09-10)
 [x] Part 0: VLM latency                     ~5.8 s / ~105 tokens (~19 tok/s), +~5 s first-request warm-up (2026-09-10)
-[ ] Part 0: adapter chip (lsusb)            ___       (none attached 2026-09-10)
+[x] Part 0: adapter chip (lsusb)            CP2102 10c4:ea60, cp210x driver (2026-12-13)
 [ ] Part 0: camera model, fx                ___       (none attached 2026-09-10)
-[ ] Part 1: sector trigger rate            ___ Hz   (expect ~10, scene-independent)
-[ ] Part 1: sector interval p95/p99/max    ___ / ___ / ___ ms
-[ ] Part 1: CRC failure rate               ___ %    (expect ~0)
-[ ] Part 1: scan direction verified        pass / fail
+[x] Part 1: sector trigger rate            9.95 Hz  (= rotor 3581 °/s ÷ 360; 597 sectors/60 s, 0 empty; person moving in FOV) (2026-12-13)
+[x] Part 1: sector interval p95/p99/max    101.07 / 101.11 / 101.71 ms (p50 100.79) (2026-12-13)
+[x] Part 1: CRC failure rate               0 %      (0 / 107989; 14 B discarded at startup; packet Δt 0.556 ms; 0 writer drops) (2026-12-13)
+[x] Part 1: scan direction verified        pass     (room photo vs polar plot: near right wall, person on the left, doorway right of centre) (2026-12-13)
 [ ] Part 2: fx, cx, YAW_OFFSET             ___
 [ ] Part 2: projection residual med/p95    ___ / ___ px (tolerance ___)
 [ ] Part 2: pairing skew median/p95        ___ / ___ ms
@@ -1339,8 +1339,24 @@ lands.
 [ ] Part 7: swap activity observed         yes / no
 [ ] Part 7: VERDICT — co-resident on 8 GB  yes / no
 [ ] Part 8: viewer overhead (RSS + per-sweep cost) ___ MB / ___ ms
-[ ] Any deviation from Settled decisions   (list each + reason)
+[ ] Any deviation from Settled decisions   none through Part 1 (Part 1 implementation notes below)
 ```
+
+Part 1 implementation notes (2026-12-13; recording
+`/ssd/umwelt/lidar/20261213-203313-cap60/`, numbers in its `stats.json`):
+
+- No udev rule: the stable `/dev/serial/by-id/` path replaces `/dev/ldlidar`.
+- Raw log rate is **~128 KB/s, not ~100** (~460 MB/h): the CP2102 delivers
+  ~3600 chunks/s of ~23.5 B, each with a 12-byte record header. Format kept.
+- The §1.5 360° safety ring is not built yet: nothing reads it before Part 4.
+- The capture tool reads in its main loop; the reader thread arrives with the
+  perception process, which is its first concurrent consumer.
+- Any bytes skipped between CRC-valid packets count as a resync: the sector in
+  progress is discarded, like the first sector after startup.
+- Scene-independence of the cadence: no empty sector occurred indoors (0 of
+  597). The empty-sector path is covered by `umwelt/test_lidar.py` only.
+- A return at ~4 cm, bearing ~−110° (rear right), appears in every revolution:
+  something touches the housing (cable or mount).
 
 State plainly which `[HUMAN]` steps remain outstanding. Do not report the build
 complete while Part 2 calibration is unverified — every downstream number
