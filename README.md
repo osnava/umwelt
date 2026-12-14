@@ -48,6 +48,14 @@ Early hardware phase, building in the plan's order:
 - **Step 3.5 — co-residency screen**: Cosmos-Reason2-2B on vLLM and the
   detector ran together for 10 minutes on the 8 GB board, with 198 MB of
   memory left at the tightest point.
+- **Part 4 — fusion and tracking**: boxes ranged by the LiDAR, α-β tracks,
+  closing time; built and tested indoors. The road gates (cars at 5–20 m)
+  are pending a road session. The camera is not rigidly mounted, so its yaw
+  is re-fitted each session from a person walking in view (`selfcal.sh`).
+- **Live demo**: the whole stack running together on the board — perception
+  loop, Cosmos as an asynchronous annotator, live viewer (see below). Built
+  ahead of the plan's order for a demo; the Part 6 value test and Part 7
+  soak are still to do.
 
 ## The rig
 
@@ -56,6 +64,37 @@ Camera stacked above the LiDAR, the Jetson beside them on the desk.
 ![The rig](results/rig.jpg)
 
 ## Results
+
+**Live demo — the whole stack on the Jetson, in a room (2 min 44 s).** Click
+the preview for the full video.
+
+[![Umwelt live demo preview](results/umwelt-live-demo-preview.webp)](results/umwelt-live-demo.mp4)
+
+[Full video (MP4, 5.5 MB)](results/umwelt-live-demo.mp4)
+
+Everything runs at once on the 8 GB Orin Nano: the LiDAR and camera at 10 Hz,
+yolo11n on TensorRT, the fusion and tracker, and Cosmos-Reason2-2B on vLLM.
+On screen:
+
+- **Left — the camera.** The green box is the detected person, labelled with
+  the LiDAR range, the number of beams that hit them, the track ID and the
+  range rate. A red **CLOSING** banner appears when someone approaches fast
+  enough, with the time to reach the rig at that rate. The strip along the
+  bottom is every LiDAR return in view, coloured by range.
+- **Right, top — the LiDAR from above.** The rig is the triangle; grey dots
+  are walls and furniture; the person is highlighted with their track and
+  range.
+- **Right, bottom — the VLM.** Every ~6 s the frame and the LiDAR geometry
+  go to Cosmos, which answers what the person is doing. The answer
+  describes the moment it was asked about, shown with its latency and age;
+  it never slows the perception loop.
+
+Over the run: 1,790 sweeps with none dropped, detection + fusion 10.4 ms per
+sweep, 30 VLM answers with no failures (4.0 s typical), and at least 270 MB
+of memory free throughout. Cosmos describes activities well — drinking from
+a bottle, holding a phone or a book — but is unreliable at repeating the
+distance it was given: the numbers on the boxes and the map come from the
+LiDAR, never from the language model. That split is the design.
 
 **Part 1 — one LiDAR sweep, seen from above.** Range rings every metre; the
 green lines are the camera's field of view. The STL-27L sees one plane at
