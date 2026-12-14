@@ -373,7 +373,13 @@ def fit_yaw(samples, grid=SELFCAL_GRID):
     if not best:
         return None
     curve = np.mean(best, 0)
-    i = int(curve.argmax())
+    i = int(curve.argmax())          # a cluster narrower than its box scores flat while inside it:
+    lo = hi = i                      # take the middle of the top plateau, not its first edge
+    while lo > 0 and curve[lo - 1] >= 0.99 * curve[i]:
+        lo -= 1
+    while hi < len(curve) - 1 and curve[hi + 1] >= 0.99 * curve[i]:
+        hi += 1
+    i = (lo + hi) // 2
     far = np.abs(grid - grid[i]) > math.radians(2)
     return float(grid[i]), float(curve[i]), float(curve[far].max()), len(best), curve
 
