@@ -175,8 +175,8 @@ def placements(bg, log_dir, max_width_deg=10.0, min_sectors=30, still_deg=0.5, g
 
 def _object_column(bg_img, img, thresh=30, top_frac=0.3, min_area=100):
     """(u, v, width, u_left, u_right) of the object: centroid of its upper end, and
-    its side edges (median per-row extremes over the blob's lower half, the
-    bottle body the LiDAR plane crosses). The changed pixels of a placement
+    its side edges (the blob's outer columns: a cover's lettering or a label leaves
+    holes that make per-row extremes fall inside the object). The changed pixels of a placement
     are a vertical stack (stand, box, object) that a dark box can split into
     blobs: take the topmost blob overlapping the largest one's columns, then the
     centroid of its top part."""
@@ -193,9 +193,8 @@ def _object_column(bg_img, img, thresh=30, top_frac=0.3, min_area=100):
              and st[k, cv2.CC_STAT_LEFT] < x1 and st[k, cv2.CC_STAT_LEFT] + st[k, cv2.CC_STAT_WIDTH] > x0]
     ys, xs = np.nonzero(lab == min(stack, key=lambda k: st[k, cv2.CC_STAT_TOP]))
     sel = ys <= ys.min() + max(8, int(top_frac * (ys.max() - ys.min())))
-    body = [(xs[ys == y].min(), xs[ys == y].max()) for y in np.unique(ys[ys >= (ys.min() + ys.max()) / 2])]
     return (float(xs[sel].mean()), float(ys[sel].mean()), int(np.ptp(xs[sel]) + 1),
-            float(np.median([a for a, _ in body])) - 0.5, float(np.median([b for _, b in body])) + 0.5)
+            float(xs.min()) - 0.5, float(xs.max()) + 0.5)
 
 
 def yaw(intr_path, bg_run, runs, out=None, check_yaw=None):
