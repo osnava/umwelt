@@ -1,0 +1,29 @@
+"""live.py's pure parts: the §6.4 prompt and the §6.1 event dedup. On the Jetson (cv2):
+python3 -m pytest umwelt/test_live.py"""
+import live
+
+
+def rec(dets, un=()):
+    return {'t': 1.0, 'frame': 0, 'dets': dets, 'unmatched': list(un)}
+
+
+def det(r, track=(1, 0), status='ok'):
+    return {'box': [100, 50, 200, 300], 'conf': 0.9, 'cls': 0, 'label': 'person', 'span_deg': [-5, 5],
+            'status': status, 'range_m': r, 'n_beams': 40, 'track': list(track),
+            'closing': 'not_closing', 'closing_s': None}
+
+
+def test_prompt_rows_nearest_first_capped_and_question_about_the_nearest_person():
+    text, about = live.build_prompt(rec([det(10.0 - k, (k, 0)) for k in range(10)]), [], 'periodic', 59.3)
+    rows = [line for line in text.splitlines() if line.startswith('  person')]
+    assert len(rows) == live.VLM_ROWS and ' 1.0m' in rows[0] and about == [9, 0]
+    assert 'person id9 doing' in text and text.startswith('IMAGE 640x360, HFOV 59°')
+
+
+def test_worth_asking_dedups_by_event_and_generation(tmp_path):
+    v = live.VLM(tmp_path / 'vlm.jsonl', 59.3)
+    amb = rec([det(None, (3, 0), 'ambiguous')])
+    assert v.worth_asking(amb, []) == 'unresolved'
+    assert v.worth_asking(amb, []) is None                      # same event: the slot is not burned twice
+    assert v.worth_asking(rec([det(None, (3, 1), 'ambiguous')]), []) == 'unresolved'   # new generation
+    assert v.worth_asking(rec([det(2.0)]), []) is None          # an ordinary detection is no event

@@ -447,7 +447,8 @@ def _frames(rec):
     return [(int(r[1]), os.path.join(rec, 'frames', f'{int(r[0]):06d}.jpg')) for r in rows]
 
 
-def _overlay(img, rig, dets, clusters, path):
+def _overlay(img, rig, dets, clusters, path=None):
+    """Draws in place (§2.3 tick strip, unmatched clusters, boxes); writes to path if given."""
     import cv2
     for c in clusters:
         for b, r in zip(np.linspace(c.lo, c.hi, c.n), c.ranges):
@@ -468,7 +469,9 @@ def _overlay(img, rig, dets, clusters, path):
             if ok and d.track.n_rate >= MIN_RATE_UPDATES:
                 txt += f' {d.track.rate:+.2f}m/s'
         cv2.putText(img, txt, (int(d.x1), max(10, int(d.y1) - 3)), cv2.FONT_HERSHEY_SIMPLEX, 0.35, col, 1)
-    cv2.imwrite(path, img)
+    if path:
+        cv2.imwrite(path, img)
+    return img
 
 
 def run(recs, out_dir, overlay_every=0, rig_dir=RIG_DIR, engine=ENGINE):
