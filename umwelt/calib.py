@@ -285,9 +285,9 @@ def verify(intr_path, ext_path, runs, out_dir, tol_deg=1.0, jump_m=0.5, win_px=3
             g = cv2.cvtColor(img, cv2.COLOR_BGR2GRAY).astype(np.float32)
             prof = np.abs(cv2.Sobel(g, cv2.CV_32F, 1, 0, ksize=3))[band[0]:band[1]].mean(0)
             pts = sorted((b, r) for b, r, _ in s.points)
-            edges = [(a[0] + b[0]) / 2 for a, b in zip(pts, pts[1:])
+            edges = [((a[0] + b[0]) / 2, min(a[1], b[1])) for a, b in zip(pts, pts[1:])
                      if b[0] - a[0] < math.radians(0.5) and abs(b[1] - a[1]) > jump_m]
-            for e in edges:
+            for e, er in edges:
                 u = col(e)
                 if not win_px <= u < img.shape[1] - win_px:
                     continue
@@ -297,24 +297,27 @@ def verify(intr_path, ext_path, runs, out_dir, tol_deg=1.0, jump_m=0.5, win_px=3
                     missed += 1
                     continue
                 d = lo + int(np.argmax(w)) - u
-                res.append((d, math.degrees(math.atan2(d, fx))))
+                res.append((d, math.degrees(math.atan2(d, fx)), er))
             if n % 50 == 0:          # tick strip: every return at its projected column, colour = range
                 for b, r in pts:
                     u = int(round(col(b)))
                     if 0 <= u < img.shape[1]:
                         c = cv2.applyColorMap(np.uint8([[min(255, int(r / 4 * 255))]]), cv2.COLORMAP_JET)[0, 0]
                         cv2.line(img, (u, 330), (u, 350), tuple(int(x) for x in c), 1)
-                for e in edges:
+                for e, _ in edges:
                     u = int(round(col(e)))
                     cv2.line(img, (u, band[0]), (u, band[1]), (0, 0, 255), 1)
                 cv2.imwrite(os.path.join(out_dir, f'{os.path.basename(run)}_{n:04d}.jpg'), img)
-    px = np.abs([d for d, _ in res])
-    deg = np.abs([a for _, a in res])
+    px = np.abs([d for d, _, _ in res])
+    deg = np.abs([a for _, a, _ in res])
     out = {'tolerance_p95_deg': tol_deg, 'runs': len(runs), 'sweeps': sweeps, 'edges': len(res), 'edges_without_image_edge': missed,
            'residual_px_median_p95_max': [float(np.median(px)), float(np.percentile(px, 95)), float(px.max())],
            'residual_rad_median_p95_max': [float(np.radians(np.median(deg))), float(np.radians(np.percentile(deg, 95))), float(np.radians(deg.max()))],
            'residual_deg_median_p95_max': [float(np.median(deg)), float(np.percentile(deg, 95)), float(deg.max())],
-           'signed_px_median': float(np.median([d for d, _ in res]))}
+           'signed_px_median': float(np.median([d for d, _, _ in res])),
+           # parallax check: a lateral camera offset shows as signed residual changing with range
+           'signed_px_median_by_range_m': {f'{lo}-{hi}': [float(np.median(v)), len(v)] for lo, hi in ((0, 1.2), (1.2, 2), (2, 3), (3, 99))
+                                           for v in [[d for d, _, r in res if lo <= r < hi]] if v}}
     out['gate'] = 'pass' if out['residual_deg_median_p95_max'][1] <= tol_deg else 'FAIL'
     with open(os.path.join(out_dir, 'verify.json'), 'w') as f:
         json.dump(out, f, indent=1)
