@@ -132,13 +132,16 @@ def _clusters(points, bg, margin_m=0.15):
     return [c for c in out + ([cur] if cur else []) if len(c) >= 5]   # fewer: edge flicker (a 9 cm bottle at 3 m gives ~10)
 
 
-def placements(bg, log_dir, max_width_deg=10.0, min_sectors=30, still_deg=0.5):
+def placements(bg, log_dir, max_width_deg=10.0, min_sectors=30, still_deg=0.5, gate_deg=45.0):
     """Stretches of >= min_sectors where the LiDAR sees exactly one small new object,
     holding still: [(t0_ns, t1_ns, bearing_rad, range_m)]. Wide clusters (the
     operator standing beside the rig) are ignored, not disqualifying."""
     clean = []
     for s in lidar.replay_sectors(log_dir, CAL_HALF_FOV_DEG):
-        small = [c for c in _clusters(s.points, bg) if math.degrees(c[-1][1] - c[0][1]) <= max_width_deg]
+        # The camera spans roughly +-30 deg around a yaw of a few degrees: clusters
+        # beyond gate_deg are the operator or clutter, never a usable placement.
+        small = [c for c in _clusters(s.points, bg) if math.degrees(c[-1][1] - c[0][1]) <= max_width_deg
+                 and abs(math.degrees(np.median([b for _, b, _ in c]))) <= gate_deg]
         ok = len(small) == 1
         clean.append((s.t_start_ns, s.t_end_ns,
                       float(np.median([b for _, b, _ in small[0]])) if ok else None,
@@ -193,16 +196,17 @@ def yaw(intr_path, bg_run, run):
     dist = np.array(intr['dist_k1_k2_p1_p2_k3'])
     bg = _background(bg_run)
     frames = _frames(run)
-    # The camera spans roughly +-30 deg around a yaw of a few degrees: anything
-    # beyond 45 deg is the operator or clutter, never a usable placement.
-    spots = [p for p in placements(bg, run) if abs(math.degrees(p[2])) <= 45]
+    spots = placements(bg, run)
     held = [[q for t, q in frames if t0 <= t <= t1] for t0, t1, _, _ in spots]
     bg_img = _median_image([q for _, q in _frames(bg_run)]) if bg_run != run else None
     rows = []
     for (t0, t1, b, r), paths in zip(spots, held):
         # Self-background: the median of the OTHER spots' frames, where this spot is empty.
-        ref = bg_img if bg_img is not None else _median_image(
-            [q for j, h in enumerate(held) if h is not paths for q in h[::max(1, len(h) // 5)][:5]])
+        others = [q for h in held if h is not paths for q in h[::max(1, len(h) // 5)][:5]]
+        if bg_img is None and not others:
+            print(f'placement at {math.degrees(b):.1f} deg: no other spot to use as image background')
+            continue
+        ref = bg_img if bg_img is not None else _median_image(others)
         im = _object_column(ref, _median_image(paths)) if paths else None
         if im is None:
             print(f'placement at {math.degrees(b):.1f} deg: not found in the image')
