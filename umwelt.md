@@ -1533,8 +1533,22 @@ first.**
     closes radially, as §4.4 says.
   - Under ~0.8 m the plane splits the legs: `ambiguous` and generation
     bumps while standing close.
-- **Next, `[HUMAN]`**: fix the camera rigidly to the LiDAR, redo the §2.2 yaw
-  (bottle spots), then a road session (vehicles at 5–20 m) for the §4.6 gates.
+- **Deviation from §2.2 (owner, 2026-12-14): YAW_OFFSET is refit per session
+  from the scene**, because the camera cannot be fixed rigidly to the LiDAR and the
+  bottle procedure is too slow to repeat. `fusion.py selfcal` (wrapper
+  `umwelt/selfcal.sh`: 60 s recording while someone walks across 1.5–4 m in
+  front): on-plane boxes vs LiDAR *foreground* clusters (the §2.2 background
+  model; walls match any yaw) → coarse span-IoU grid search → median
+  box/cluster centre offset. Refuses under 200 pairs. Intrinsics stay Part 2's.
+  Checked against the one independent reference, the bottle yaw +7.86°: the
+  Part 2 checkerboard recording gives +7.33° (0.53° off, 1090 pairs; inside
+  the 1.0° tolerance, but one reference only). Walk test −8.13° (504 pairs),
+  and its replay matches the hand estimate exactly (870 ok, 8 closing). Refused
+  correctly: 63 pairs (fit −31°, wrong) and 37 pairs. The offset IQR is wide
+  (±1.5–4°): single boxes are noisy, the median over hundreds is not. A road
+  check (cars at 5–20 m: box ≈ object width) is still owed.
+- **Next, `[HUMAN]`**: `selfcal.sh` at the start of each session, then a road
+  session (vehicles at 5–20 m) for the §4.6 gates.
 
 State plainly which `[HUMAN]` steps remain outstanding. Do not report the build
 complete while Part 2 calibration is unverified — every downstream number
