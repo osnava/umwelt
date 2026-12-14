@@ -165,8 +165,11 @@ def build_prompt(rec, persistent, reason, hfov_deg, w=640, h=360):
          f"capture t={rec['t']:.1f}s.", '']
     for d in ranged:
         cl = f"closing {d['closing_s']:.1f}s" if d['closing'] == 'closing' else d['closing'].replace('_', ' ')
+        b = math.radians(_centre_deg(d['span_deg']))
+        pos = f" x={d['range_m'] * math.cos(b):.1f}m forward y={d['range_m'] * math.sin(b):+.1f}m left" \
+            if reason == 'periodic' else ''                  # demo: the model is not asked to do trigonometry
         L.append(f"  {d['label']} {tid(d)} bbox{_norm_box(d, w, h)} norm {d['range_m']:.1f}m "
-                 f"{_centre_deg(d['span_deg']):+.0f}° {d['n_beams']} beams {cl}")
+                 f"{_centre_deg(d['span_deg']):+.0f}°{pos} {d['n_beams']} beams {cl}")
     for d in unresolved:
         L.append(f"  {d['label']} {tid(d)} bbox{_norm_box(d, w, h)} norm range {d['status']}")
     if off:
@@ -177,7 +180,7 @@ def build_prompt(rec, persistent, reason, hfov_deg, w=640, h=360):
                      f"±{(c['span_deg'][1] - c['span_deg'][0]) / 2:.1f}°, {c['range_m']:.1f}m, {c['n']} beams" for c in un]
     tail = 'Answer with visible / uncertain / unreadable plus one sentence.'
     if reason == 'periodic':                                 # §8.2 demo: a description, not a bounded check
-        tail = 'Answer in one plain sentence.'
+        tail = 'Answer in two short sentences.'
     people = [d for d in ranged if d['cls'] == 0 and d['track']]
     about = None
     if reason == 'unresolved' and unresolved:
@@ -187,7 +190,11 @@ def build_prompt(rec, persistent, reason, hfov_deg, w=640, h=360):
     elif reason == 'unmatched' and un:
         c = un[0]
         q = f"what object is at the unmatched cluster {_centre_deg(c['span_deg']):+.0f}°, {c['range_m']:.1f}m?"
-    elif people:                                            # demo / reinit: the person in view
+    elif people and reason == 'periodic':                   # demo: activity + LiDAR position
+        about = people[0]['track']
+        q = (f'what is person {tid(people[0])} doing? Then state their distance to the rig and their '
+             'position (x forward, y left, in metres), taken from the LiDAR row above.')
+    elif people:                                            # reinit: the person in view
         about = people[0]['track']
         q = f'what is person {tid(people[0])} doing, and what object is closest to them?'
     elif un:

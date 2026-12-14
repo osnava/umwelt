@@ -18,7 +18,8 @@ def test_prompt_rows_nearest_first_capped_and_question_about_the_nearest_person(
     rows = [line for line in text.splitlines() if line.startswith('  person')]
     assert len(rows) == live.VLM_ROWS and ' 1.0m' in rows[0] and about == [9, 0]
     assert 'person id9 doing' in text and text.startswith('IMAGE 640x360, HFOV 59°')
-    assert text.endswith('Answer in one plain sentence.')                  # demo mode: free description
+    assert ' 1.0m +0° x=1.0m forward y=+0.0m left' in rows[0]              # demo: LiDAR position supplied
+    assert text.endswith('Answer in two short sentences.')
 
 
 def test_worth_asking_dedups_by_event_and_generation(tmp_path):
