@@ -192,7 +192,7 @@ def _object_column(bg_img, img, thresh=30, top_frac=0.3, min_area=100):
     return float(xs[sel].mean()), float(ys[sel].mean()), int(np.ptp(xs[sel]) + 1)
 
 
-def yaw(intr_path, bg_run, runs):
+def yaw(intr_path, bg_run, runs, out=None):
     """Fit bearing_ccw = -atan(x_undistorted) + YAW_OFFSET on alternate placements,
     validate on the rest. Sign gate: LiDAR-vs-camera slope ~ +1 (mirrored = -1).
     bg_run None: the placements run is its own background (far-edge ranges,
@@ -240,9 +240,20 @@ def yaw(intr_path, bg_run, runs):
         r['residual_px'] = math.radians(r['residual_deg']) * intr['fx']
         print(json.dumps({k: (round(v, 3) if isinstance(v, float) else v) for k, v in r.items()}))
     vres = sorted(abs(r['residual_deg']) for r in val)
-    print(json.dumps({'placements': len(rows), 'sign_gate_slope': slope,
-                      'sign_gate': 'pass' if 0.8 < slope < 1.2 else 'FAIL', 'yaw_offset_deg': off,
-                      'validate_abs_residual_deg_median_max': [float(np.median(vres)), vres[-1]]}))
+    # Validation done on the withheld half; the final value uses every placement.
+    off_all = float(np.mean(lid - cam))
+    loo = sorted(abs((lid[i] - cam[i]) - np.mean(np.delete(lid - cam, i))) for i in range(len(rows)))
+    res = {'model': 'bearing_ccw = -atan(x_undistorted) + yaw_offset', 'intrinsics': os.path.abspath(intr_path),
+           'runs': [os.path.abspath(r) for r in runs], 'placements': len(rows),
+           'sign_gate_slope': slope, 'sign_gate': 'pass' if 0.8 < slope < 1.2 else 'FAIL',
+           'yaw_offset_fit_half_deg': off,
+           'validate_abs_residual_deg_median_max': [float(np.median(vres)), vres[-1]],
+           'yaw_offset_deg': off_all, 'loo_abs_residual_deg_median_max': [float(np.median(loo)), loo[-1]],
+           'rows': rows}
+    print(json.dumps({k: v for k, v in res.items() if k not in ('rows', 'runs')}))
+    if out:
+        with open(out, 'w') as f:
+            json.dump(res, f, indent=1)
 
 
 def main():
@@ -256,11 +267,12 @@ def main():
     p.add_argument('--intrinsics', required=True)
     p.add_argument('--background', help='empty-scene run; default: the placements run itself')
     p.add_argument('runs', nargs='+')
+    p.add_argument('--out')
     a = ap.parse_args()
     if a.cmd == 'intrinsics':
         intrinsics(a.log_dirs, a.out, a.square_mm)
     else:
-        yaw(a.intrinsics, a.background, a.runs)
+        yaw(a.intrinsics, a.background, a.runs, a.out)
 
 
 if __name__ == '__main__':
