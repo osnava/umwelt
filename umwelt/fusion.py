@@ -385,12 +385,15 @@ def fit_yaw(samples, grid=SELFCAL_GRID):
 
 
 def selfcal(recs, out_dir, rig_dir=RIG_DIR, engine=ENGINE):
-    """Fit YAW_OFFSET from the recordings themselves; write out_dir/{intrinsics,extrinsic}.json."""
+    """Fit YAW_OFFSET from the recordings themselves; write out_dir/{intrinsics,extrinsic}.json.
+    Needs something on-plane that moves (a person walking, traffic): the static scene is background."""
     import shutil
     import cv2
     from detector import Detector
+    import calib
     rig, det = Rig(rig_dir), Detector(engine)
     rig.yaw = 0.0
+    bg = calib._background(recs)      # foreground only: walls split into many clusters match any span
     samples = []
     for rec in recs:
         frames = _frames(rec)
@@ -403,7 +406,7 @@ def selfcal(recs, out_dir, rig_dir=RIG_DIR, engine=ENGINE):
             spans = [rig.span(d) for d in dets
                      if d.cls in ON_PLANE and d.x1 > 1 and d.x2 < rig.width - 1]   # edge-cut boxes: true width unknown
             if spans:
-                samples.append((spans, [(c.lo, c.hi) for c in cluster_sector(s.points) if c.n >= MIN_BEAMS]))
+                samples.append((spans, [(c[0][1], c[-1][1]) for c in calib._clusters(s.points, bg)]))
     fit = fit_yaw(samples)
     if fit is None:
         raise SystemExit('selfcal: no on-plane boxes with LiDAR clusters')
@@ -411,7 +414,7 @@ def selfcal(recs, out_dir, rig_dir=RIG_DIR, engine=ENGINE):
     report = {'yaw_offset_deg': round(math.degrees(yaw), 2), 'score': round(score, 3),
               'runner_up_score': round(runner, 3), 'boxes': n, 'sweeps': len(samples),
               'previous_yaw_deg': round(json.load(open(os.path.join(rig_dir, 'extrinsic.json')))['yaw_offset_deg'], 2),
-              'recs': [os.path.abspath(r) for r in recs], 'method': 'selfcal: box/cluster span IoU grid search'}
+              'recs': [os.path.abspath(r) for r in recs], 'method': 'selfcal: box vs foreground-cluster span IoU grid search'}
     print(json.dumps(report))
     if n < SELFCAL_MIN_BOXES or runner >= SELFCAL_MAX_RUNNER * score:
         raise SystemExit(f'selfcal: REFUSED (boxes {n} < {SELFCAL_MIN_BOXES} or runner-up peak '
