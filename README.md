@@ -42,6 +42,46 @@ Early hardware phase, building in the plan's order:
 - **Part 2 — camera + calibration**: capture formats mapped, intrinsics
   calibrated, LiDAR↔camera yaw alignment measured (`YAW_OFFSET 7.86°`) with
   held-out edge-residual verification.
+- **Part 3 — detector**: yolo11n FP16 at 384×640 on bare TensorRT — 2.95 ms
+  GPU compute, 6.8 ms end-to-end, 99.9 % parity with the Ultralytics
+  reference, −2.8 pt mAP50-95 for the non-square shape.
+- **Step 3.5 — co-residency screen**: Cosmos-Reason2-2B on vLLM and the
+  detector ran together for 10 minutes on the 8 GB board, with 198 MB of
+  memory left at the tightest point.
+
+## Results
+
+**Part 1 — one LiDAR sweep, seen from above.** Range rings every metre; the
+green lines are the camera's field of view. The STL-27L sees one plane at
+0.45 m: walls, furniture legs, a doorway.
+
+![LiDAR polar plot](results/part1-lidar-polar.png)
+
+**Part 2 — camera intrinsics.** The checkerboard frame before (top) and after
+(bottom) undistortion; the straightened edges are what keeps image columns
+honest as bearings.
+
+![Undistortion check](results/part2-undistort-check.jpg)
+
+**Part 2 — LiDAR edges on the image.** Red lines are where the LiDAR finds
+depth edges, projected through the calibration; the strip along the bottom
+is every return, coloured by range. The edges land on the bottle's sides.
+
+![LiDAR edges on a bottle](results/part2-lidar-edges-bottle.jpg)
+![LiDAR edges on a stack](results/part2-lidar-edges-stack.jpg)
+
+**Part 3 — detections on a street scene.** The 384×640 engine on frames from
+a Manhattan street video: green boxes are on-plane classes (the LiDAR should
+range them), orange are off-plane (traffic lights, signs).
+
+![Road detections 1](results/part3-road-detections-1.jpg)
+![Road detections 2](results/part3-road-detections-2.jpg)
+
+**Step 3.5 — co-residency.** Available memory and swap over the 10-minute
+screen: vLLM loads first, then the detector runs at the LiDAR's 10 Hz with a
+VLM request every 15 s. Neither crossed its declared limit.
+
+![Co-residency memory](results/part3.5-coresidency-memory.png)
 
 ## License
 
