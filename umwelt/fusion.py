@@ -450,12 +450,12 @@ def _frames(rec):
 def _overlay(img, rig, dets, clusters, path=None):
     """Draws in place (§2.3 tick strip, unmatched clusters, boxes); writes to path if given."""
     import cv2
+    jet = cv2.applyColorMap(np.arange(256, dtype=np.uint8)[:, None], cv2.COLORMAP_JET)[:, 0]   # once, not per beam
     for c in clusters:
         for b, r in zip(np.linspace(c.lo, c.hi, c.n), c.ranges):
             u = int(round(rig.column(b)))
             if 0 <= u < img.shape[1]:
-                col = cv2.applyColorMap(np.uint8([[min(255, int(r / 8 * 255))]]), cv2.COLORMAP_JET)[0, 0]
-                cv2.line(img, (u, img.shape[0] - 18), (u, img.shape[0] - 4), tuple(int(x) for x in col), 1)
+                img[img.shape[0] - 18:img.shape[0] - 3, u] = jet[min(255, int(r / 8 * 255))]
         if c.owner is None and c.n >= MIN_BEAMS:
             a, b = sorted(int(round(rig.column(x))) for x in (c.lo, c.hi))
             cv2.rectangle(img, (a, img.shape[0] - 24), (b, img.shape[0] - 20), (255, 0, 255), -1)

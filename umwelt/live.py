@@ -415,6 +415,10 @@ def main():
     print(json.dumps({'rig': os.path.realpath(a.rig), 'yaw_deg': round(math.degrees(rig.yaw), 2), 'vlm_up': vlm.up,
                       'viewer': tap is not None, 'video': a.video, 'avail_mb': avail_mb()}), flush=True)
     src = Sources(a.cam, a.lidar, a.out)
+    t_wait = time.monotonic() + 30                          # camera starts fail ~1 in 3 (camera.py): wait it out
+    while src.nframes == 0 and not src.stop.is_set() and not stop.is_set() and time.monotonic() < t_wait:
+        time.sleep(0.05)
+    src.slot.take()                                         # sweeps from before the first frame never pair
     log = open(os.path.join(a.out, 'fusion.jsonl'), 'w')
     t0 = time.monotonic()
     sweeps = unsync = nview = 0
