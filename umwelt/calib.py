@@ -176,7 +176,9 @@ def _object_column(bg_img, img, thresh=30, top_frac=0.2):
     upper end, above whatever it stands on (a stool shows in the image, not in
     the scan plane)."""
     mask = (cv2.absdiff(img, bg_img) > thresh).astype(np.uint8)
-    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((3, 3), np.uint8))
+    # 7x7 opening: removes the 1-5 px edge streaks that the camera's uncontrollable
+    # gain leaves along door frames; the object is >= 25 px wide at 3 m.
+    mask = cv2.morphologyEx(mask, cv2.MORPH_OPEN, np.ones((7, 7), np.uint8))
     n, lab, stats, _ = cv2.connectedComponentsWithStats(mask)
     if n < 2:
         return None
