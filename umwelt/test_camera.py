@@ -73,3 +73,14 @@ def test_no_retry_on_wrong_geometry_or_read_error(streams):
     with pytest.raises(OSError, match='disconnected'):
         camera.open_camera('dev', 640, 360)
     assert camera.Camera.call_count == 2 and all(s.close.called for s in streams[:2])
+
+
+def test_check_starts_counts_recoveries_and_releases_invalid_stream(streams):
+    for device in streams[1:3]:
+        device.read.return_value = (1, 0, b'\xff\xd8data', 0)
+    result = camera.check_starts('dev', 640, 360, 2)
+    assert result['first_try'] == 1 and result['max_attempts'] == 2
+    streams[3].read.return_value = (1, 0, b'invalid', 0)
+    with pytest.raises(RuntimeError, match='invalid MJPEG'):
+        camera.check_starts('dev', 640, 360, 1)
+    assert all(s.close.called for s in streams[:4])

@@ -21,4 +21,6 @@ trap '[ -n "$STARTED" ] && ~/launch_vllm.sh stop > /dev/null' EXIT
 RIG=/ssd/umwelt/rig-selfcal/latest
 [ -e "$RIG" ] || RIG=/ssd/umwelt/rig
 python3 live.py --out "$OUT" --rig "$RIG" "$@" 2> >(grep -v 'default stream' >&2)
+result=$?
 echo "out: $OUT"
+exit "$result"

@@ -223,7 +223,8 @@ def record(cam_dev, lidar_port, out_dir, seconds, width=640, height=360, ctrls='
             'frames': idx, 'seq_gap_frames': seq_gap_frames, 'start_attempts': attempts,
             'stalls': stalls, 'kernel_ts_monotonic': bool(flags and flags & TS_MONOTONIC),
             'frame_writer_drops': fw.drops, 'lidar_bytes': lidar_bytes[0],
-            'lidar_writer_drops': lw.drops, 'complete': sys.exc_info()[0] is None and idx > 0 and fw.drops == 0 and lw.drops == 0,
+            'lidar_writer_drops': lw.drops,
+            'complete': sys.exc_info()[0] is None and idx > 0 and fw.drops == 0 and lw.drops == 0,
             'ctrls_set': ctrls, 'controls': controls,
         }
         with open(os.path.join(out_dir, 'summary.json'), 'w') as g:
@@ -273,6 +274,28 @@ def pairs(log_dir, half_fov_deg=lidar.HALF_FOV_DEG, limit_ns=SKEW_LIMIT_NS):
     return out
 
 
+def check_starts(dev, width, height, count):
+    """Exercise the production reopen path without saving images or changing controls."""
+    if count < 1:
+        raise ValueError('count must be positive')
+    times, attempts = [], []
+    for i in range(count):
+        start = time.monotonic()
+        cam, n = open_camera(dev, width, height)
+        try:
+            for _ in range(DISCARD_FRAMES + 1):
+                frame = cam.read(1.0)
+                if frame is None or not frame[2].startswith(b'\xff\xd8'):
+                    raise RuntimeError(f'start {i+1}: missing or invalid MJPEG frame')
+            times.append(time.monotonic() - start)
+            attempts.append(n)
+        finally:
+            cam.close()
+        print(f'start {i+1}/{count}: {n} attempts, usable frame in {times[-1]:.3f}s', flush=True)
+    return {'starts': count, 'first_try': attempts.count(1), 'max_attempts': max(attempts),
+            'usable_s_p50_p95_max': [lidar.pct(times, p) for p in (50, 95, 100)]}
+
+
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     sub = ap.add_subparsers(dest='cmd', required=True)
@@ -284,11 +307,18 @@ def main():
     p.add_argument('--width', type=int, default=640)
     p.add_argument('--height', type=int, default=360)
     p.add_argument('--ctrl', default='', help='v4l2-ctl -c list, e.g. focus_automatic_continuous=0')
+    p = sub.add_parser('check-starts', help='repeat camera startup without recording')
+    p.add_argument('--cam', required=True)
+    p.add_argument('--width', type=int, default=640)
+    p.add_argument('--height', type=int, default=360)
+    p.add_argument('--count', type=int, default=10)
     p = sub.add_parser('pairs')
     p.add_argument('log_dir')
     a = ap.parse_args()
     if a.cmd == 'record':
         record(a.cam, a.lidar, a.out, a.seconds, a.width, a.height, a.ctrl)
+    elif a.cmd == 'check-starts':
+        print(json.dumps(check_starts(a.cam, a.width, a.height, a.count)))
     else:
         print(json.dumps(pairs(a.log_dir), indent=1))
 

@@ -34,6 +34,23 @@ the enumerator.
   `v4l2-ctl --list-ctrls` (exposure/focus controls), `udevadm info -q path`
   (stable `/dev/v4l2/by-id/` path — the profile's `serial` feeds it).
 
+## Check startup on the Jetson
+
+With the logger stopped, run from the repository root on the Jetson.
+Use the capture node for the intended camera. The following example is for
+one C960 4K at the live 640×360 setting.
+
+```sh
+python3 umwelt/camera.py check-starts --cam /dev/v4l/by-id/*EMEET*-video-index0 --count 10
+```
+
+The check uses current controls, opens the actual MJPEG stream repeatedly
+and saves no images. Report first-attempt successes separately from recovered
+starts, maximum attempts, and time through the first post-settling frame.
+Any exhaustion or missing JPEG fails the check. It checks the JPEG header
+only. Verify decoded size, controls and sustained delivery separately.
+Recheck the 150 ms first-buffer window on new hardware before adopting it.
+
 ## What consumes a profile
 
 - capture-config selection (format + resolution + fps),

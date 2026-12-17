@@ -3,6 +3,33 @@ python3 -m pytest umwelt/test_live.py"""
 import live
 
 
+def test_camera_recovers_after_stall(monkeypatch):
+    import collections
+    import threading
+    from unittest.mock import Mock
+
+    src = live.Sources.__new__(live.Sources)
+    src.cam_dev = 'dev'
+    src.stop = threading.Event()
+    src.lock = threading.Lock()
+    src.nframes = src.stalls = src.start_attempts = 0
+    src.frames = collections.deque()
+    src.error = None
+    src.fw = Mock()
+    src.fw.put.side_effect = lambda *args: src.stop.set()
+    first, second = Mock(), Mock()
+    first.read.return_value = None
+    second.read.side_effect = [(1, i, b'settling', 0) for i in range(live.camera.DISCARD_FRAMES)] + [
+        (2, 6, b'fresh', 0)]
+    opener = Mock(side_effect=[(first, 2), (second, 3)])
+    monkeypatch.setattr(live.camera, 'open_camera', opener)
+    src._camera()
+    assert src.error is None and src.stalls == 1 and src.start_attempts == 5
+    assert src.nframes == 1 and src.frames[0][2] == b'fresh'
+    assert first.close.called and second.close.called
+    assert all(call.kwargs['stop'] is src.stop for call in opener.call_args_list)
+
+
 def rec(dets, un=()):
     return {'t': 1.0, 'frame': 0, 'dets': dets, 'unmatched': list(un)}
 

@@ -481,6 +481,9 @@ def main():
     t_wait = time.monotonic() + camera.START_BUDGET_S + 6  # include settling frames
     while src.nframes == 0 and not src.stop.is_set() and not stop.is_set() and time.monotonic() < t_wait:
         time.sleep(0.05)
+    if not src.nframes and not stop.is_set() and not src.stop.is_set():
+        src.error = 'camera startup timed out before the first usable frame'
+        src.stop.set()
     src.slot.take()                                         # sweeps from before the first frame never pair
     replaced0 = src.slot.replaced
     log = open(os.path.join(a.out, 'fusion.jsonl'), 'w')
@@ -562,6 +565,8 @@ def main():
             subprocess.run(['ffmpeg', '-loglevel', 'error', '-y', '-framerate', '10', '-i',
                             os.path.join(a.out, 'view', '%06d.jpg'), '-c:v', 'libx264', '-pix_fmt', 'yuv420p',
                             '-crf', '23', os.path.join(a.out, 'view.mp4')], check=False)
+    if src.error:
+        raise SystemExit(f'Camera failed: {src.error}')
 
 
 if __name__ == '__main__':

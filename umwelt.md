@@ -1388,8 +1388,12 @@ Part 2 implementation notes (2026-12-13; calibration files
 - **Capture is raw V4L2** (`umwelt/camera.py`: ioctls + mmap, stdlib only),
   not OpenCV: OpenCV opens YUYV, which never delivers a frame here, and every
   tool (OpenCV, ffmpeg, v4l2-ctl) hit a ~50 % first-frame stall at stream
-  start. The capture retries the start (2 s first-frame timeout, up to 8
-  tries) and discards 5 frames after each start. Kernel timestamps are
+  start. The original 8 fixed retries could all stall. See
+  [issue #4](https://github.com/osnava/umwelt/issues/4) for the December 17
+  follow-up. Capture now probes for a first buffer for 150 ms after
+  STREAMON, closes silent streams and staggers retries by 1–100 ms.
+  Stop after 36 attempts or a 24 s budget (driver calls may overrun).
+  Discard 5 settling frames after the probe. Kernel timestamps are
   monotonic and logged beside host receipt time (receipt − kernel ≈ 4.0 ms).
 - **Exposure cannot be locked** on this camera (manual auto_exposure is
   accepted but not honoured); AE frame rate runs 15–21 fps. Focus is locked
