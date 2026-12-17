@@ -7,6 +7,18 @@ spec and the build order.
 
 ## Routes
 
+- **Creating, resuming, updating or closing GitHub issues** → follow
+  [the label catalog and handoff procedure](docs/issue-labels.md).
+  Check existing issues before opening another. Apply a work type, relevant
+  areas, one current status on open issues and applicable requirements.
+  Keep labels and parent trackers current, verify edits and record the next
+  action. Labels never override the device rulebook or a failed gate.
+- **Vehicle installation, calibration or street tests** → read
+  [the commissioning plan](docs/vehicle.md) and
+  [tracking issue #1](https://github.com/osnava/umwelt/issues/1).
+  Follow the Jetson rulebook first for hardware. Resume from the last
+  measured gate and update the relevant issue with sanitized evidence.
+
 - **Touching the Jetson, the `agent/` kit, or hardware** → read
   [`agent/AGENTS.md`](agent/AGENTS.md) first and follow it: the safety
   rulebook (allowed / ask-first / forbidden, discovery, sudo scope) and the

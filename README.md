@@ -163,6 +163,11 @@ reasoning in [the spec](umwelt.md#settled-decisions).
 
 ## Status
 
+[GitHub issues](https://github.com/osnava/umwelt/issues) track current work.
+Use the [label guide](docs/issue-labels.md) to find tasks by component,
+status and required equipment. The [vehicle plan](docs/vehicle.md) covers
+the move from the indoor demo to street logging.
+
 Built in the [spec's order](umwelt.md#build-order); each part has a
 verification gate that must pass before the next starts.
 
