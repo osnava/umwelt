@@ -13,6 +13,7 @@ import bisect
 import json
 import mmap
 import os
+import random
 import select
 import signal
 import struct
@@ -97,19 +98,46 @@ class Camera:
         self.fd = None
 
 
-def open_camera(dev, width, height, tries=8, first_frame_s=2.0):
-    """The C960 on the Jetson fails roughly 1 stream start in 3 with no frame and
-    no kernel error, independent of the LiDAR, autosuspend and resolution
-    (2026-12-13); a running stream is stable. So retry the start, never wait on it.
-    Returns (camera, attempts)."""
+START_BUDGET_S = 24.0
+
+
+def open_camera(dev, width, height, tries=36, first_frame_s=0.15, *, stop=None):
+    """Return (stream, attempts). Only retry a silent STREAMON.
+
+    C960 first buffers arrive within milliseconds of STREAMON returning or
+    stall for seconds. Fixed retry intervals produced long failure streaks
+    (#4). Vary the time between opens and bound both attempts and elapsed
+    time. A blocking driver ioctl itself cannot be interrupted here.
+    """
+    if tries < 1 or first_frame_s <= 0:
+        raise ValueError('camera startup requires positive tries and timeout')
+    stop = stop if stop is not None else threading.Event()
+    start = time.monotonic()
+    deadline = start + START_BUDGET_S
+    attempts = 0
     for attempt in range(1, tries + 1):
+        if stop.is_set():
+            raise InterruptedError('camera startup cancelled')
+        if time.monotonic() >= deadline:
+            break
+        attempts = attempt
         cam = Camera(dev, width, height)
-        if cam.read(first_frame_s):
-            return cam, attempt
-        print(f'camera start {attempt}: no frame in {first_frame_s}s, retrying', flush=True)
+        try:
+            if (cam.width, cam.height) != (width, height):
+                raise RuntimeError(f'camera negotiated {cam.width}x{cam.height}, expected {width}x{height}')
+            timeout = min(first_frame_s, deadline - time.monotonic())
+            if timeout > 0 and cam.read(timeout) is not None:
+                return cam, attempt
+        except BaseException:
+            cam.close()
+            raise
         cam.close()
-        time.sleep(1.0)
-    raise RuntimeError(f'{dev}: no frame after {tries} stream starts')
+        remaining = deadline - time.monotonic()
+        if attempt == tries or remaining <= 0:
+            break
+        print(f'camera start {attempt}: no frame, reopening', flush=True)
+        stop.wait(min(remaining, random.uniform(0.001, 0.100)))
+    raise RuntimeError(f'{dev}: no frame after {attempts} stream starts in {time.monotonic()-start:.2f}s')
 
 
 class FrameWriter(lidar.RawWriter):
@@ -151,11 +179,13 @@ def record(cam_dev, lidar_port, out_dir, seconds, width=640, height=360, ctrls='
 
     th = threading.Thread(target=lidar_loop, daemon=True)
     th.start()
-    cam, attempts = open_camera(cam_dev, width, height)
+    cam, attempts = None, 0
     t0 = next_status = time.monotonic_ns()
     idx = seq_gap_frames = stalls = 0
     discard, last_seq, flags = DISCARD_FRAMES, None, None
     try:
+        cam, attempts = open_camera(cam_dev, width, height)
+        t0 = next_status = time.monotonic_ns()
         while time.monotonic_ns() - t0 < seconds * 1e9:
             f = cam.read(1.0)
             if f is None:                   # mid-stream stall: restart, count it
@@ -183,16 +213,17 @@ def record(cam_dev, lidar_port, out_dir, seconds, width=640, height=360, ctrls='
         stop.set()
         th.join()
         ser.close()
-        cam.close()
+        if cam is not None:
+            cam.close()
         fw.close()
         lw.close()
         summary = {
-            'cam': cam_dev, 'lidar': lidar_port, 'width': cam.width, 'height': cam.height,
+            'cam': cam_dev, 'lidar': lidar_port, 'width': width, 'height': height,
             'requested_s': seconds, 'duration_s': (time.monotonic_ns() - t0) / 1e9,
             'frames': idx, 'seq_gap_frames': seq_gap_frames, 'start_attempts': attempts,
             'stalls': stalls, 'kernel_ts_monotonic': bool(flags and flags & TS_MONOTONIC),
             'frame_writer_drops': fw.drops, 'lidar_bytes': lidar_bytes[0],
-            'lidar_writer_drops': lw.drops, 'complete': fw.drops == 0 and lw.drops == 0,
+            'lidar_writer_drops': lw.drops, 'complete': sys.exc_info()[0] is None and idx > 0 and fw.drops == 0 and lw.drops == 0,
             'ctrls_set': ctrls, 'controls': controls,
         }
         with open(os.path.join(out_dir, 'summary.json'), 'w') as g:

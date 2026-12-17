@@ -95,8 +95,9 @@ class Sources:
                     self.trig.feed(pkt, t, resync)
 
     def _camera(self):
+        cam = None
         try:
-            cam, a = camera.open_camera(self.cam_dev, 640, 360)
+            cam, a = camera.open_camera(self.cam_dev, 640, 360, stop=self.stop)
             self.start_attempts += a
             discard = camera.DISCARD_FRAMES
             while not self.stop.is_set():
@@ -104,7 +105,7 @@ class Sources:
                 if f is None:                               # stall: restart, count it
                     self.stalls += 1
                     cam.close()
-                    cam, a = camera.open_camera(self.cam_dev, 640, 360)
+                    cam, a = camera.open_camera(self.cam_dev, 640, 360, stop=self.stop)
                     self.start_attempts += a
                     discard = camera.DISCARD_FRAMES
                     continue
@@ -118,10 +119,14 @@ class Sources:
                 self.fw.put(idx, recv, kts, seq, jpeg)
                 with self.lock:
                     self.frames.append((recv, idx, jpeg))
-            cam.close()
         except Exception as e:                              # no camera: the loop stops, not hangs
+            if self.stop.is_set() and isinstance(e, InterruptedError):
+                return
             self.error = repr(e)
             self.stop.set()
+        finally:
+            if cam is not None:
+                cam.close()
 
     def frame_for(self, mid_ns):
         """The frame nearest the sweep's mid-time, within §2.0's skew limit; waits at most that
@@ -473,7 +478,7 @@ def main():
     print(json.dumps({'rig': os.path.realpath(a.rig), 'yaw_deg': round(math.degrees(rig.yaw), 2), 'vlm_up': vlm.up,
                       'viewer': tap is not None, 'video': a.video, 'avail_mb': avail_mb()}), flush=True)
     src = Sources(a.cam, a.lidar, a.out)
-    t_wait = time.monotonic() + 30                          # camera starts fail ~1 in 3 (camera.py): wait it out
+    t_wait = time.monotonic() + camera.START_BUDGET_S + 6  # include settling frames
     while src.nframes == 0 and not src.stop.is_set() and not stop.is_set() and time.monotonic() < t_wait:
         time.sleep(0.05)
     src.slot.take()                                         # sweeps from before the first frame never pair
