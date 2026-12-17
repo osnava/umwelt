@@ -8,6 +8,22 @@ Read [AGENTS.md](../AGENTS.md), [device rules](../agent/AGENTS.md) and [spec](..
 
 ## A. Survey the car and choose mounting points
 
+**2005 SEAT Ibiza Sport 2.0 L** (owner identified). These are conceptual
+positions for a parked survey. Body style, bumper details, anchors and
+cable access still need inspection. The drawings are not to scale.
+
+![Front view showing camera and scanner near the centerline above the plate](ibiza-front.png)
+
+![Side view showing the camera view, level scan plane and cargo-area case](ibiza-side.png)
+
+Measure the actual height available above the plate. If it differs from
+45 cm, record the height and check which targets the beam intersects.
+Keep the scanner clear of bodywork. For the cargo option, check usable
+tie-downs and run both sensors with the proposed cable lengths before
+committing to the location. Leave ventilation and seat movement clear.
+
+Editable diagrams: [front](ibiza-front.svg) and [side](ibiza-side.svg).
+
 Owner proposes double-sided tape for all three devices and a plastic box. Prototype parked first. Secure the Jetson board on standoffs inside the vented box and strap the box to a suitable anchor. Use a retained camera mount and a separate removable front bracket for the scanner. A shared box inside the windshield would compromise the low scan plane. Keep plastic out of the optical paths.
 
 **Owner, parked.** When the car is available, check the exact trim's manual, airbag deployment zones, factory sensors, mirror housing, wiper sweep, plate, lamps, cooling openings and available attachment points. Measure cable routes before ordering extensions. Use a level surface and typical payload. Record sensor centers in metres from front bumper center at ground level (+x forward, +y left, +z up), yaw, pitch and roll. Save private reference photos and witness marks.

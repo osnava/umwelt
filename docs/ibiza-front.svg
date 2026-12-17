@@ -1,0 +1,53 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="740" viewBox="0 0 1200 740">
+<title>Front view   /   Find the centerline</title>
+<desc>Park on level ground. Use the actual wiper sweep and plate position to refine these candidates.</desc>
+<rect width="1200" height="740" fill="#f7f7f2"/>
+<g font-family="sans-serif" fill="#142e40">
+<text font-family="sans-serif" x="48" y="48" font-size="18" font-weight="bold" fill="#496373">UMWELT    /    02     +     SEAT IBIZA SPORT    2.0 L    /    2005</text>
+<text font-family="sans-serif" x="48" y="106" font-size="44" font-weight="bold">Front view   /   Find the centerline</text>
+<text font-family="sans-serif" x="48" y="144" font-size="22">Park on level ground. Use the actual wiper sweep and plate position to refine these candidates.</text>
+<path d="M48 169H1152" stroke="#bbcacc" stroke-width="2"/>
+<g stroke="#203e50" stroke-width="3" stroke-linejoin="round">
+<path d="M40 600H754" stroke="#afbec1"/>
+<rect x="119" y="490" width="78" height="109" rx="19" fill="#263a47"/>
+<rect x="601" y="490" width="78" height="109" rx="19" fill="#263a47"/>
+<path d="M160 366L150 346Q86 311 60 332Q51 367 160 366M638 366L648 346Q712 311 738 332Q747 367 638 366" fill="#d9e2e4"/>
+<path d="M110 551L101 433Q102 402 151 369L211 251Q227 215 287 212Q399 201 511 212Q571 215 587 251L647 369Q696 402 697 433L688 551Q681 574 651 574H147Q117 574 110 551Z" fill="#d5dfe1"/>
+<path d="M170 365L228 251Q237 230 283 228Q399 217 515 228Q561 230 570 251L628 365Q399 347 170 365Z" fill="#7895a2"/>
+<path d="M200 346L244 258Q253 242 291 241L509 241Q545 242 554 258L598 346Q399 333 200 346Z" fill="#afcbd1" stroke="none"/>
+<path d="M399 226V246" stroke-width="8"/><rect x="352" y="239" width="94" height="24" rx="7" fill="#324b5b"/>
+<path d="M154 369Q399 343 644 369M215 367L320 431M583 367L478 431M104 470Q399 485 694 470" fill="none" stroke="#839ba3"/>
+<path d="M119 414Q165 377 245 421L262 455Q170 474 121 451Z M679 414Q633 377 553 421L536 455Q628 474 677 451Z" fill="#fcfcf5"/>
+<circle cx="159" cy="432" r="19" fill="#d2e1e4"/><circle cx="159" cy="432" r="10" fill="white" stroke="none"/><circle cx="210" cy="432" r="19" fill="#d2e1e4"/><circle cx="210" cy="432" r="10" fill="white" stroke="none"/><circle cx="588" cy="432" r="19" fill="#d2e1e4"/><circle cx="588" cy="432" r="10" fill="white" stroke="none"/><circle cx="639" cy="432" r="19" fill="#d2e1e4"/><circle cx="639" cy="432" r="10" fill="white" stroke="none"/>
+<path d="M260 421L340 430L349 458L280 454Z M538 421L458 430L449 458L518 454Z M350 422H448L434 463H364Z" fill="#273f50"/>
+<path d="M126 511L220 518L201 552H137Z M672 511L578 518L597 552H661Z M237 521H561L538 563H260Z" fill="#304958"/>
+<circle cx="169" cy="534" r="13" fill="#f9f7e8"/><circle cx="629" cy="534" r="13" fill="#f9f7e8"/>
+<rect x="330" y="496" width="138" height="55" rx="5" fill="#fff"/>
+<path d="M399 190V588" stroke="#476574" stroke-width="2" stroke-dasharray="8 7"/>
+<rect x="330" y="496" width="138" height="55" rx="5" fill="white"/>
+<rect x="365" y="254" width="68" height="22" rx="9" fill="#087974" stroke="white"/>
+<circle cx="399" cy="265" r="7" fill="#062e39" stroke="#77e6d7"/>
+<rect x="375" y="460" width="48" height="28" rx="6" fill="#ee852e" stroke="white"/>
+<path d="M379 471H419" stroke="#6e350a" stroke-width="6"/>
+<path d="M434 265H659L708 216H762" stroke="#087974" fill="none"/>
+<path d="M425 473H677L733 390H762" stroke="#b74c09" fill="none"/>
+<path d="M471 524H761" fill="none" stroke="#526e80"/>
+</g>
+<text font-family="sans-serif" x="363" y="531" font-size="19" font-weight="bold">PLATE</text>
+<g font-size="25" font-weight="bold">
+<text font-family="sans-serif" x="781" y="224" fill="#087974">A   Camera inside</text>
+<text font-family="sans-serif" x="781" y="398" fill="#ab4708">B   LiDAR outside</text>
+<text font-family="sans-serif" x="781" y="532" fill="#425c6e">Keep clear</text>
+</g>
+<g font-size="21">
+<text font-family="sans-serif" x="781" y="258">Try behind the mirror, aimed</text>
+<text font-family="sans-serif" x="781" y="286">through clean, swept glass.</text>
+<text font-family="sans-serif" x="781" y="314">Check the driver's view.</text>
+<text font-family="sans-serif" x="781" y="432">Test a removable front bracket.</text>
+<text font-family="sans-serif" x="781" y="460">Keep the beam clear of slats.</text>
+<text font-family="sans-serif" x="781" y="566">Leave the plate, lamps and</text>
+<text font-family="sans-serif" x="781" y="594">cooling openings unobstructed.</text>
+</g>
+<rect x="48" y="649" width="1104" height="62" rx="12" fill="#142e40"/>
+<text font-family="sans-serif" x="69" y="688" fill="#ffffff" font-size="21">Parked mock-up only. Check bracket clearance and independent retention before driving.</text>
+</g></svg>

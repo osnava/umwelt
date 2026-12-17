@@ -1,0 +1,49 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="1200" height="740" viewBox="0 0 1200 740">
+<title>Side view   /   Check the scan plane</title>
+<desc>The car faces left. Measure from the road to the center of the LiDAR window with the car loaded.</desc>
+<rect width="1200" height="740" fill="#f7f7f2"/>
+<g font-family="sans-serif" fill="#142e40">
+<text font-family="sans-serif" x="48" y="48" font-size="18" font-weight="bold" fill="#496373">UMWELT    /    02     +     SEAT IBIZA SPORT    2.0 L    /    2005</text>
+<text font-family="sans-serif" x="48" y="106" font-size="44" font-weight="bold">Side view   /   Check the scan plane</text>
+<text font-family="sans-serif" x="48" y="144" font-size="22">The car faces left. Measure from the road to the center of the LiDAR window with the car loaded.</text>
+<path d="M48 169H1152" stroke="#bbcacc" stroke-width="2"/>
+<path d="M45 580H1155" stroke="#8197a1" stroke-width="3"/>
+<path d="M683 332L50 285V529Z" fill="#ceebe5"/>
+<path d="M50 285L683 332L50 529" stroke="#318d84" stroke-width="2" fill="none"/>
+<g stroke="#243e50" stroke-width="3" stroke-linejoin="round">
+<path d="M403 513L401 454Q406 435 435 422Q471 400 578 391L680 319Q705 301 757 299Q892 289 1005 313L1055 324L1100 416L1109 463L1123 478L1115 523L1058 532H448Z" fill="#d4dfe1"/>
+<path d="M594 393L693 323Q724 307 789 311L814 311L807 388Z M829 312L990 326L1040 383L827 387Z" fill="#aecbd1"/>
+<path d="M605 402L584 442L600 517H798L810 399M605 402L1053 393M424 465H1096" fill="none" stroke="#8ca3ae" stroke-width="2"/>
+<path d="M411 444L478 417L460 448L405 462Z" fill="white"/>
+<path d="M1070 392L1092 410L1102 450L1074 443Z" fill="#ab5545"/>
+<path d="M605 391L635 367Q662 368 653 389Z" fill="#f5f7f8"/>
+<path d="M755 414H784" stroke-width="6" stroke-linecap="round"/>
+<circle cx="518" cy="517" r="62" fill="#263d4a"/><circle cx="518" cy="517" r="40" fill="#ccd9de"/><circle cx="518" cy="517" r="16" fill="#f4f5f3"/><circle cx="984" cy="517" r="62" fill="#263d4a"/><circle cx="984" cy="517" r="40" fill="#ccd9de"/><circle cx="984" cy="517" r="16" fill="#f4f5f3"/>
+<rect x="674" y="324" width="27" height="16" rx="6" stroke="white" fill="#087974"/>
+<rect x="384" y="486" width="30" height="22" rx="5" stroke="white" fill="#e47820"/>
+<rect x="922" y="395" width="114" height="45" rx="8" fill="#6460a5" stroke="white"/>
+<path d="M934 409H955M934 417H955M934 425H955M1002 409H1023M1002 417H1023M1002 425H1023" stroke="white" stroke-width="3"/>
+<path d="M976 389V444" stroke="#332e59" stroke-width="10"/>
+</g>
+<path d="M49 497H398" stroke="#b74c09" stroke-width="5"/>
+<path d="M302 499V578M292 509L302 499L312 509M292 568L302 578L312 568" stroke="#b74c09" fill="none" stroke-width="3"/>
+<path d="M686 324V260H475" stroke="#087974" stroke-width="3" fill="none"/>
+<path d="M981 392L1117 336V256" stroke="#64569e" stroke-width="3" fill="none"/>
+<g font-size="24" font-weight="bold">
+<text font-family="sans-serif" x="49" y="211" fill="#087974">A   Camera</text>
+<text font-family="sans-serif" x="772" y="211" fill="#554889">C   Jetson in cargo area</text>
+<text font-family="sans-serif" x="69" y="473" fill="#a3480a">B   Level scan</text>
+<text font-family="sans-serif" x="69" y="544" fill="#a3480a">Try 45 cm</text>
+</g>
+<g font-size="20">
+<text font-family="sans-serif" x="49" y="243">Keep the horizon and near targets in view.</text>
+<text font-family="sans-serif" x="49" y="269">Check where the hood blocks the road.</text>
+<text font-family="sans-serif" x="772" y="243">Strap down a vented case.</text>
+<text font-family="sans-serif" x="772" y="269">Check anchor points and cable length.</text>
+<text font-family="sans-serif" x="70" y="378" fill="#18665f">Camera view</text>
+<text font-family="sans-serif" x="70" y="404" fill="#18665f">Illustrative only</text>
+<text font-family="sans-serif" x="48" y="618">Measure both sensor positions. Their front-to-back separation matters when matching nearby objects.</text>
+</g>
+<rect x="48" y="649" width="1104" height="62" rx="12" fill="#142e40"/>
+<text font-family="sans-serif" x="69" y="688" fill="#ffffff" font-size="21">Parked check   /   Use upright targets at 2, 5, 10 and 15 m in a controlled area away from traffic.</text>
+</g></svg>
